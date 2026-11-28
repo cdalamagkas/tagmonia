@@ -1,8 +1,9 @@
-/** Settings → Tags & covers: how a release's cover is written (D49). */
+/** Settings → Tags & covers: where genres come from (D27) and how a release's cover is written (D49). */
 import { useEffect, useState } from "preact/hooks";
 import type { SettingsDto } from "../../../../shared/types.ts";
 import { api } from "../../api.ts";
 import { Note, type NoteValue } from "./Note.tsx";
+import { useSettings } from "./useSettings.ts";
 
 type CoverMode = SettingsDto["covers"]["mode"];
 
@@ -75,5 +76,85 @@ function CoverSettings() {
 }
 
 export function TagsCoversSection() {
-  return <CoverSettings />;
+  return (
+    <>
+      <GenreSettings />
+      <CoverSettings />
+    </>
+  );
+}
+
+const REBUILD = "Saved. Proposals built from now on use it; build a release again to apply it there.";
+
+/** Genres (D27): MusicBrainz's, the most voted first, or leave the files' genre alone. */
+function GenreSettings() {
+  const { settings, error, save } = useSettings();
+  const [note, setNote] = useState<NoteValue>(null);
+  const [max, setMax] = useState<number | null>(null);
+  if (!settings) return error ? <p class="tm-error" role="alert">{error}</p> : null;
+  const p = settings.proposal;
+  const count = max ?? p.maxGenres;
+  const badCount = !Number.isInteger(count) || count < 1 || count > 20;
+  return (
+    <section class="tm-card">
+      <h2>Genres</h2>
+      <div class="tm-radio-list" role="radiogroup" aria-label="Where genres come from">
+        <label class="tm-check">
+          <input
+            type="radio"
+            name="genres"
+            checked={p.genres === "musicbrainz"}
+            onChange={async () => setNote(await save({ proposal: { genres: "musicbrainz" } }, REBUILD))}
+          />
+          <span>
+            <strong>From MusicBrainz</strong> <span class="tm-muted">(default)</span>
+            <br />
+            <span class="tm-muted">The release's genres as MusicBrainz users voted them, the most voted first.</span>
+          </span>
+        </label>
+        <label class="tm-check">
+          <input
+            type="radio"
+            name="genres"
+            checked={p.genres === "none"}
+            onChange={async () => setNote(await save({ proposal: { genres: "none" } }, REBUILD))}
+          />
+          <span>
+            <strong>Leave them alone</strong>
+            <br />
+            <span class="tm-muted">The genre your files have now stays as it is.</span>
+          </span>
+        </label>
+      </div>
+      {p.genres === "musicbrainz" && (
+        <form
+          class="tm-form"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (badCount) return;
+            setNote(await save({ proposal: { maxGenres: count } }, REBUILD));
+            setMax(null);
+          }}
+        >
+          <label class="tm-inline-field">
+            At most
+            <input
+              type="number"
+              class="tm-number-small"
+              min={1}
+              max={20}
+              value={Number.isNaN(count) ? "" : count}
+              onInput={(e) => setMax(e.currentTarget.value === "" ? NaN : Number(e.currentTarget.value))}
+            />
+            genres
+            <button type="submit" class="tm-button tm-secondary tm-small" disabled={badCount || count === p.maxGenres}>
+              Save
+            </button>
+          </label>
+          {badCount && <p class="tm-error" role="alert">A whole number, 1 to 20</p>}
+        </form>
+      )}
+      <Note note={note} />
+    </section>
+  );
 }

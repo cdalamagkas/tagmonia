@@ -87,8 +87,12 @@ providers with per-field provenance, writes Picard-compatible tags, and helps su
 - **Choose where an album goes** (Files → Location on the release page): pick any library folder, or name a new one (made when you
   write), for example a film's folder for its soundtrack. The album folder and file names still follow the template.
 - **Settings in sections** with a side menu, each at its own address (`/settings/providers`, …): Account, Library &
-  inbox, Files & naming, Tags & covers, Providers, MusicBrainz. Providers is a compact list by tier showing whether
-  each one works; a row opens to its credentials (stored encrypted), on/off switch and health check.
+  inbox (folders and files the scan skips, the inbox), Files & naming, Identification (when a match is used without
+  asking, when it asks you, AcoustID's minimum score, the signals' weights), Tags & covers (genres, covers),
+  Providers, MusicBrainz (your own mirror and its rate, where releases are added), Sign-in (session lifetimes; single
+  sign-on and proxy sign-in as set up). Providers is a compact list by tier showing whether each one works; a row
+  opens to its credentials (stored encrypted), on/off switch and health check. A setting that applies only after a
+  restart says so until Tagmonia restarts.
 
 - Design and decisions: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (source of truth)
 - Agent/contributor conventions: [CLAUDE.md](CLAUDE.md)

@@ -1,6 +1,6 @@
 # Library and settings
 
-**Status:** accepted 2026-11-28 (D75), before the first release. Done: PR 1 (the library's server side), PR 2 (the library page), PR 3 (bulk actions), PR 4 (the settings shell).
+**Status:** accepted 2026-11-28 (D75), before the first release. Done: PR 1 (the library's server side), PR 2 (the library page), PR 3 (bulk actions), PR 4 (the settings shell), PR 5 (settings additions). All done.
 **Decided by the maintainer:** the library becomes a folder tree beside the release list (like Picard), with a status
 filter, sorting, bulk actions and the view in the URL; Settings becomes sections with a side menu, each with its own
 URL, and the settings that had no UI get one.
@@ -143,3 +143,23 @@ Sections at `/settings/<section>`, with a side menu (a select on a phone):
   every step's number was drawn as the current one.
 - **Checked** in headless Chromium: every section from the menu, Back between sections, the inbox interval saved,
   `#youtube` opening its row, an unknown section, and at 390 px the select and no sideways scroll.
+
+## PR 5 as built
+
+- **Library & inbox:** "Skipped folders and files", one pattern per line (`scanner.ignore`), with examples and how many
+  the last scan skipped; the next scan drops what now matches from the list (the files stay as they are).
+- **Identification:** sure match, possible match, close editions, evidence needed, releases looked at per search and
+  AcoustID's minimum score, as percentages; the six weights under "Advanced". Saving says how to apply it to releases
+  already identified (Identify again from the library).
+- **Tags & covers:** genres from MusicBrainz (at most N) or left alone.
+- **MusicBrainz:** "Lookups": the server (musicbrainz.org or a mirror, ending at `/ws/2/`) and its rate; "Back to
+  musicbrainz.org".
+- **Sign-in:** session lifetimes; single sign-on and proxy sign-in as the environment sets them up, read-only.
+- **Server:** `GET /api/settings/status` (startup-only settings saved since startup, and the sign-in setup, never
+  the client secret); `restartRequired` from PATCH means the same; checks for the new fields (D77). AcoustID's
+  minimum score now applies without a restart.
+- **The forms** check what the server checks (`web/src/settings/values.ts`, tested) so they say what to fix before
+  saving; the server stays the judge.
+- **Checked** in headless Chromium: each new form saves, shows its errors and keeps "restart needed" after a reload
+  (and drops it when changed back); a scan with `Jazz/**` skipped went from 195 releases to 135, and back to 195
+  without it; at 390 px nothing scrolls sideways.
