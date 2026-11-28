@@ -15,6 +15,7 @@ import { serveStatic } from "hono/deno";
 import type { LoginThrottle } from "../auth/ratelimit.ts";
 import type { SessionStore } from "../auth/sessions.ts";
 import type { Config } from "../config.ts";
+import type { SignInStatusDto } from "../../shared/types.ts";
 import type { Db } from "../db/db.ts";
 import type { JobQueue } from "../jobs/queue.ts";
 import type { Logger } from "../log.ts";
@@ -141,7 +142,14 @@ export function createApp(ctx: AppContext): Hono<AuthEnv> {
   app.route("/api", reviewRoutes({ db, coverDir: join(config.configDir, "covers") }));
   app.route(
     "/api",
-    providerRoutes({ db, queue, creds: ctx.creds, settings: ctx.settings, configDir: config.configDir }),
+    providerRoutes({
+      db,
+      queue,
+      creds: ctx.creds,
+      settings: ctx.settings,
+      configDir: config.configDir,
+      signIn: signInStatus(config),
+    }),
   );
   app.all("/api/*", (c) => c.json({ error: "not found" }, 404));
 
@@ -152,4 +160,30 @@ export function createApp(ctx: AppContext): Hono<AuthEnv> {
     app.get("*", serveStatic({ root, path: "index.html" }));
   }
   return app;
+}
+
+/** Sign-in as the environment sets it up (D69, D70): what Settings → Sign-in shows. Never the client secret. */
+export function signInStatus(config: Config): SignInStatusDto {
+  const o = config.oidc;
+  const t = config.trustedHeader;
+  return {
+    sso: o
+      ? {
+        name: o.name,
+        issuer: o.issuer,
+        clientId: o.clientId,
+        group: o.group,
+        groupsClaim: o.groupsClaim,
+        scopes: o.scopes,
+      }
+      : null,
+    proxy: t
+      ? {
+        userHeader: t.userHeader,
+        groupsHeader: t.groupsHeader,
+        group: t.group,
+        proxies: t.proxies.map((p) => p.text),
+      }
+      : null,
+  };
 }

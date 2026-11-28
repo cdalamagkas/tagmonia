@@ -1,6 +1,6 @@
 /** Providers page API: credentials never leak, settings switches persist (§14.3, D46). */
 import { assert, assertEquals } from "@std/assert";
-import type { ProvidersResponse, SettingsUpdateResponse } from "../../shared/types.ts";
+import type { ProvidersResponse, SettingsStatusDto, SettingsUpdateResponse } from "../../shared/types.ts";
 import { makeTestApp, signIn, type TestApp } from "../helpers/app.ts";
 
 async function withApp(fn: (t: TestApp, s: { cookie: string; csrf: string }) => Promise<void>) {
@@ -67,3 +67,52 @@ Deno.test("a health check is queued as a job; settings switches persist", () =>
     const bad = await t.request("/api/settings", { method: "PATCH", cookie, csrf, body: JSON.stringify({ x: 1 }) });
     assertEquals(bad.status, 400);
   }));
+
+Deno.test("settings status: restarts still pending, and sign-in as set up, without the client secret (D75)", async () => {
+  const t = await makeTestApp({
+    env: {
+      TAGMONIA_PUBLIC_URL: "https://tagmonia.example",
+      TAGMONIA_OIDC_ISSUER: "https://auth.example",
+      TAGMONIA_OIDC_CLIENT_ID: "tagmonia",
+      TAGMONIA_OIDC_CLIENT_SECRET: "very-secret-value",
+      TAGMONIA_OIDC_GROUP: "music",
+      TAGMONIA_TRUSTED_HEADER: "Remote-User",
+      TAGMONIA_TRUSTED_PROXIES: "10.0.0.5, 172.16.0.0/12",
+      TAGMONIA_TRUSTED_GROUP: "music",
+    },
+  });
+  try {
+    const { cookie, csrf } = await signIn(t);
+    const status = async () => {
+      const res = await t.request("/api/settings/status", { cookie });
+      const text = await res.text();
+      assert(!text.includes("very-secret-value"));
+      return JSON.parse(text) as SettingsStatusDto;
+    };
+    const first = await status();
+    assertEquals(first.restartRequired, []);
+    assertEquals(first.signIn.sso, {
+      name: "auth.example",
+      issuer: "https://auth.example",
+      clientId: "tagmonia",
+      group: "music",
+      groupsClaim: "groups",
+      scopes: "openid profile email groups",
+    });
+    assertEquals(first.signIn.proxy, {
+      userHeader: "Remote-User",
+      groupsHeader: "Remote-Groups",
+      group: "music",
+      proxies: ["10.0.0.5", "172.16.0.0/12"],
+    });
+    const patch = (body: unknown) =>
+      t.request("/api/settings", { method: "PATCH", cookie, csrf, body: JSON.stringify(body) });
+    const saved: SettingsUpdateResponse = await (await patch({ auth: { sessionMaxDays: 7 } })).json();
+    assertEquals(saved.restartRequired, ["auth.sessionMaxDays"]);
+    assertEquals((await status()).restartRequired, ["auth.sessionMaxDays"], "still pending after a reload");
+    assertEquals((await (await patch({ covers: { mode: "folder" } })).json()).restartRequired, ["auth.sessionMaxDays"]);
+    assertEquals((await t.request("/api/settings/status")).status, 401);
+  } finally {
+    await t.cleanup();
+  }
+});

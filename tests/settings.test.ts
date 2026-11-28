@@ -93,3 +93,43 @@ Deno.test("naming templates: built-in ones to choose from, saved ones checked on
   await updateSettings(dir, s, { files: { active: "picard" } });
   assertEquals((await loadSettings(dir)).files, { active: "picard", renameLibrary: false, templates: [mine] });
 });
+
+Deno.test("ignore patterns stay inside the library; a mirror address ends at /ws/2/ (D75)", async () => {
+  const dir = await Deno.makeTempDir({ prefix: "tagmonia-settings-" });
+  try {
+    const s = await loadSettings(dir);
+    await updateSettings(dir, s, { scanner: { ignore: ["Podcasts/**", " **/_Incoming "] } });
+    assertEquals(s.scanner.ignore, ["Podcasts/**", "**/_Incoming"], "trimmed");
+    for (const bad of [["/etc/**"], ["../other/**"], ["a/../../b"], [""], ["x".repeat(201)]]) {
+      await assertRejects(() => updateSettings(dir, s, { scanner: { ignore: bad } }), SettingsError);
+    }
+    await assertRejects(
+      () => updateSettings(dir, s, { scanner: { ignore: Array.from({ length: 101 }, (_, i) => `d${i}/**`) } }),
+      SettingsError,
+    );
+    await updateSettings(dir, s, { providers: { musicbrainz: { baseUrl: "http://mb.lan:5000/ws/2" } } });
+    assertEquals(s.providers.musicbrainz.baseUrl, "http://mb.lan:5000/ws/2/", "the slash is added");
+    await assertRejects(
+      () => updateSettings(dir, s, { providers: { musicbrainz: { baseUrl: "http://mb.lan:5000/" } } }),
+      SettingsError,
+      "/ws/2/",
+    );
+  } finally {
+    await Deno.remove(dir, { recursive: true });
+  }
+});
+
+Deno.test("a restart is pending only while a startup-only setting differs from what Tagmonia started with", async () => {
+  const { restartPending } = await import("../server/settings.ts");
+  const dir = await Deno.makeTempDir({ prefix: "tagmonia-settings-" });
+  try {
+    const s = await loadSettings(dir);
+    const atStartup = structuredClone(s);
+    await updateSettings(dir, s, { auth: { sessionIdleHours: 12 }, covers: { mode: "folder" } });
+    assertEquals(restartPending(atStartup, s), ["auth.sessionIdleHours"], "covers apply at once");
+    await updateSettings(dir, s, { auth: { sessionIdleHours: atStartup.auth.sessionIdleHours } });
+    assertEquals(restartPending(atStartup, s), [], "changed back");
+  } finally {
+    await Deno.remove(dir, { recursive: true });
+  }
+});

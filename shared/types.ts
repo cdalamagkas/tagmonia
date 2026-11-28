@@ -676,10 +676,26 @@ export interface DecisionRequest {
 
 export type SettingsDto = Settings;
 
-/** PATCH /api/settings answer: the saved settings, and changed paths that apply only after a restart. */
+/**
+ * PATCH /api/settings answer: the saved settings, and the settings saved since startup that apply only after a
+ * restart (all of them, not only this change's; a value changed back is not listed).
+ */
 export interface SettingsUpdateResponse {
   settings: SettingsDto;
   restartRequired: string[];
+}
+
+/** How sign-in is set up through the environment (D69, D70), shown read-only. Never a secret. */
+export interface SignInStatusDto {
+  sso: { name: string; issuer: string; clientId: string; group: string; groupsClaim: string; scopes: string } | null;
+  proxy: { userHeader: string; groupsHeader: string; group: string; proxies: string[] } | null;
+}
+
+/** GET /api/settings/status: what Settings shows beside the saved values (D75). */
+export interface SettingsStatusDto {
+  /** Settings saved since startup that apply only after a restart, e.g. "providers.musicbrainz.requestsPerSecond". */
+  restartRequired: string[];
+  signIn: SignInStatusDto;
 }
 
 export interface CredentialFieldDto {

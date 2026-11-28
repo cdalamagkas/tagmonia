@@ -9,6 +9,8 @@
 interface Network {
   bytes: Uint8Array;
   prefix: number;
+  /** As written in TAGMONIA_TRUSTED_PROXIES, to show in Settings → Sign-in. */
+  text: string;
 }
 
 function parseIpv4(s: string): Uint8Array | null {
@@ -70,7 +72,7 @@ export function parseProxies(list: string): Network[] {
     if (!Number.isInteger(prefix) || prefix < 0 || prefix > max || (bits !== undefined && !/^\d+$/.test(bits))) {
       throw new Error(`"${entry}" has an invalid prefix length`);
     }
-    return { bytes, prefix };
+    return { bytes, prefix, text: entry };
   });
 }
 
