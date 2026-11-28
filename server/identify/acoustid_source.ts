@@ -30,13 +30,13 @@ export interface AcoustIdSourceDeps {
   /** The inbox (D58): its albums are fingerprinted too. */
   inboxDir?: string | null;
   logger: Logger;
-  /** AcoustID results below this score are ignored. */
-  minScore?: number;
+  /** AcoustID results below this score are ignored; a function is read on each lookup, so a change in Settings applies. */
+  minScore?: number | (() => number);
   fingerprint?: typeof fingerprintFile;
 }
 
 export function createAcoustIdSource(deps: AcoustIdSourceDeps): FingerprintSource {
-  const minScore = deps.minScore ?? 0.5;
+  const minScoreNow = () => typeof deps.minScore === "function" ? deps.minScore() : deps.minScore ?? 0.5;
   const fingerprint = deps.fingerprint ?? fingerprintFile;
   return {
     async lookup(files, signal) {
@@ -58,6 +58,7 @@ export function createAcoustIdSource(deps: AcoustIdSourceDeps): FingerprintSourc
           setFingerprint(deps.db, f.fileId, fp);
         }
         const { value } = await deps.acoustid.lookup(fp.fingerprint, fp.durationSec, signal);
+        const minScore = minScoreNow();
         const good = value.filter((r) => r.score >= minScore).sort((a, b) => b.score - a.score);
         setAcoustidId(deps.db, f.fileId, good[0]?.id ?? null);
         const recordings = good.flatMap((r) => r.recordings ?? []);

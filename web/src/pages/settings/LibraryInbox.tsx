@@ -1,10 +1,81 @@
-/** Settings → Library & inbox: the inbox, where new music waits, and how often it is looked at (D57, D60). */
+/**
+ * Settings → Library & inbox: what the scanner skips (D75); the inbox, where new music waits, and how often it is
+ * looked at (D57, D60).
+ */
 import { useEffect, useState } from "preact/hooks";
 import { api } from "../../api.ts";
 import { onLinkClick } from "../../router.ts";
+import { ignoreProblem, parseIgnore } from "../../settings/values.ts";
 import { Note, type NoteValue } from "./Note.tsx";
+import { useSettings } from "./useSettings.ts";
 
 export function LibraryInboxSection() {
+  return (
+    <>
+      <IgnoreSettings />
+      <InboxSettings />
+    </>
+  );
+}
+
+function IgnoreSettings() {
+  const { settings, error, save } = useSettings();
+  const [text, setText] = useState<string | null>(null);
+  const [note, setNote] = useState<NoteValue>(null);
+  const [ignored, setIgnored] = useState<number | null>(null);
+  useEffect(() => {
+    api.summary().then((s) => setIgnored(s.scan?.result?.ignored ?? null), () => {});
+  }, []);
+  if (!settings) return error ? <p class="tm-error" role="alert">{error}</p> : null;
+  const value = text ?? settings.scanner.ignore.join("\n");
+  const patterns = parseIgnore(value);
+  const problem = ignoreProblem(patterns);
+  const unchanged = JSON.stringify(patterns) === JSON.stringify(settings.scanner.ignore);
+  return (
+    <section class="tm-card">
+      <h2>Skipped folders and files</h2>
+      <p class="tm-muted tm-section-note">
+        The scan leaves out what these patterns match, in the library and in the inbox. One per line, relative to the
+        library: <code>Podcasts/**</code> skips a folder, <code>**/_Incoming/**</code> such a folder anywhere,{" "}
+        <code>**/*.m4b</code> a kind of file.
+      </p>
+      <form
+        class="tm-form"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (problem) return;
+          const r = await save(
+            { scanner: { ignore: patterns } },
+            "Saved. The next scan applies it: what is skipped now leaves the library list (the files stay as they are).",
+          );
+          setNote(r);
+          if (!r?.error) setText(null);
+        }}
+      >
+        <textarea
+          class="tm-mono tm-ignore"
+          rows={Math.min(12, Math.max(4, patterns.length + 2))}
+          spellcheck={false}
+          aria-label="Patterns to skip, one per line"
+          value={value}
+          onInput={(e) => setText(e.currentTarget.value)}
+        />
+        {problem && <p class="tm-error" role="alert">{problem}</p>}
+        <div class="tm-actions">
+          <button type="submit" class="tm-button" disabled={!!problem || unchanged}>Save</button>
+        </div>
+      </form>
+      {ignored !== null && ignored > 0 && (
+        <p class="tm-muted tm-small-note">
+          The last scan skipped {ignored} {ignored === 1 ? "folder or file" : "folders and files"}.
+        </p>
+      )}
+      <Note note={note} />
+    </section>
+  );
+}
+
+function InboxSettings() {
   /** Undefined while loading, null when no inbox is configured. */
   const [inbox, setInbox] = useState<object | null | undefined>(undefined);
   /** How often the inbox is also looked at (D60), as saved; null while loading. */

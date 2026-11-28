@@ -79,7 +79,7 @@ async function main() {
           musicDir: config.musicDir,
           inboxDir: config.inboxDir,
           logger,
-          minScore: settings.providers.acoustid.minScore,
+          minScore: () => settings.providers.acoustid.minScore,
           acoustid: new AcoustIdClient({
             apiKey,
             cache: snaps,

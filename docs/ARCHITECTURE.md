@@ -501,7 +501,7 @@ Commercial APIs change without notice (Spotify has removed endpoints that Harmon
 
 > Verify each provider's current published limits during Phase 2 and record them in the decision log. Do not hard-code numbers from memory.
 
-MusicBrainz limits were checked on 2026-11-23 (D32). Tagmonia talks to MusicBrainz through its own WS/2 client (`server/providers/musicbrainz/`, D31), not Harmony's. A local mirror is set with `providers.musicbrainz.baseUrl` in `settings.json`; only a mirror may set `requestsPerSecond` above 1.
+MusicBrainz limits were checked on 2026-11-23 (D32). Tagmonia talks to MusicBrainz through its own WS/2 client (`server/providers/musicbrainz/`, D31), not Harmony's. A local mirror is set in Settings → MusicBrainz (`providers.musicbrainz.baseUrl`, ending at `/ws/2/`); only a mirror may set `requestsPerSecond` above 1. It takes effect after a restart.
 
 ### 9.3.1 Finding the release on other providers (D47)
 
@@ -869,7 +869,7 @@ Tagmonia has **read-write access to the user's entire music library** and stores
 | `TAGMONIA_LOG_LEVEL` | `info` | |
 | `PUID` / `PGID` | `1000` | Run-as user |
 
-Everything else (providers, thresholds, precedence, integrations) is managed in the UI and stored in `/config/settings.json`, validated against a schema at startup.
+Everything else (providers, thresholds, precedence, integrations) is managed in the UI and stored in `/config/settings.json`, validated against a schema at startup and on every change. Settings has a section per area (D75); every value in `settings.json` has a form there. A few values are read once at startup (the MusicBrainz server and rate, AcoustID's rate, session lifetimes): saving one shows "restart needed" until Tagmonia runs with it (`GET /api/settings/status`, D77).
 
 ### 15.3 Example compose file
 
@@ -1060,6 +1060,7 @@ Accepted and built 2026-11-25, after Phase 5 part 2, in four PRs (the Changes ta
 | D74 | 2026-11-28 | **A release reports its own version:** the tag's version goes into the image as `/app/VERSION` at build time and into the User-Agent, MusicBrainz edit notes, logs and `/api/health`; other builds report `0.1.0-dev`. The release check verifies it | An environment variable (it would look like a setting users could change). Bumping the version in the source before each tag (easy to forget, and the tag already says it) |
 | D75 | 2026-11-28 | **Library and settings restructure accepted** ([proposals/library-and-settings.md](proposals/library-and-settings.md)): a folder tree beside the release list, a status filter, sorting, bulk actions, the view in the URL; Settings as sections with a side menu. The library's counts come from a summary cache (`release_summary`) recomputed when its keys (latest proposal and its `revision`, the content hash, a global `generation`) change, kept current by SQLite triggers rather than by each code path | Computing every release's changes on each request (seconds on a large library). Invalidating the cache by hand in each repo function (easy to miss one) |
 | D76 | 2026-11-28 | **Jobs the user waits on go first in the job queue:** a job kind can be registered `first`; queued jobs of those kinds are claimed before any other queued job, oldest first among them. Used by `write`, `undo`, `provider_test`, `submission_check`, `submission_verify` and `submission_follow_ups`, each queued only from a button the user pressed. A running job finishes first | Strict oldest-first (unchanged); a priority column set per job (a migration, and every caller choosing) | Found while checking bulk writes (D75): after a first scan, the 10 writes the user asked for waited behind 183 identifications, which at MusicBrainz's 1 request/s can take hours. These are short and started by the user, who is waiting on them; identification is background work, and nothing it does depends on a write queued after it. |
+| D77 | 2026-11-28 | **Every setting has a form** (D75, PR 5): skipped folders and files (`scanner.ignore`: relative, no leading `/` or `..`, at most 100 of 200 characters), matching thresholds and AcoustID's minimum score as percentages, the signal weights under "Advanced" (at least one above 0), genres, the MusicBrainz server (must end at `/ws/2/`; a missing final slash is added) and its rate, session lifetimes. Single sign-on and proxy sign-in are shown read-only, never the client secret. `restartRequired` now means the startup-only settings that differ from what Tagmonia started with, so the notice survives a reload and goes away when a value is changed back. AcoustID's minimum score is read on each lookup (it was fixed when the source was created, so a change applied only after a restart) | Edit sign-in in the UI (it is environment-only, D69/D70); report only the paths a change touched (the notice was lost on reload); restrict the server to musicbrainz.org or a mirror by host (could stop a working `settings.json` from loading) | The maintainer asked for a UI for the settings that had none. The mirror address is entered by the signed-in administrator, like the rest of `settings.json`, so no host allowlist applies to it (§14.5 covers addresses from pasted links) |
 
 ---
 

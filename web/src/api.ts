@@ -31,6 +31,7 @@ import {
   type ScanJobDto,
   type SearchTerms,
   type SettingsDto,
+  type SettingsStatusDto,
   type SettingsUpdateResponse,
   type SubmissionDto,
   type SubmissionOpenResponse,
@@ -161,6 +162,8 @@ export const api = {
   testProvider: (id: string) => request<JobDto>("POST", `/api/providers/${id}/test`),
   settings: () => request<SettingsDto>("GET", "/api/settings"),
   updateSettings: (patch: unknown) => request<SettingsUpdateResponse>("PATCH", "/api/settings", patch),
+  /** Settings saved that wait for a restart, and how sign-in is set up (D75). */
+  settingsStatus: () => request<SettingsStatusDto>("GET", "/api/settings/status"),
   /** Search terms (D63): saved, then the release is identified again with them. */
   setSearchTerms: (id: number, terms: SearchTerms) =>
     request<JobDto>("PUT", `/api/library/releases/${id}/search-terms`, terms),

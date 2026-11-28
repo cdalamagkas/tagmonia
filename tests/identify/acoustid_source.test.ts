@@ -11,7 +11,7 @@ import { memoryDb } from "../helpers/app.ts";
 const REC = "11111111-1111-4111-8111-111111111111";
 const REL = "22222222-2222-4222-8222-222222222222";
 
-async function setup() {
+async function setup(minScore?: number | (() => number)) {
   const root = await Deno.makeTempDir({ prefix: "tagmonia-music-" });
   await Deno.mkdir(join(root, "A"));
   for (const n of ["01.flac", "02.flac", "03.flac"]) await Deno.writeFile(join(root, "A", n), new Uint8Array(1));
@@ -63,7 +63,7 @@ async function setup() {
       return Promise.resolve({ value: results, snapshotId: 1 });
     },
   } as unknown as AcoustIdClient;
-  const source = createAcoustIdSource({ db, acoustid, musicDir: root, logger: nullLogger, fingerprint });
+  const source = createAcoustIdSource({ db, acoustid, musicDir: root, logger: nullLogger, fingerprint, minScore });
   const files = ids.map((id, i) => ({ fileId: id, path: `A/0${i + 1}.flac`, durationMs: 200_000 }));
   return {
     db,
@@ -88,6 +88,14 @@ Deno.test("matches keep only results above the minimum score, and store the Acou
     acoustid_id: string | null;
   }[];
   assertEquals(acoustid.map((r) => r.acoustid_id), ["good-track", null, null]);
+});
+
+Deno.test("the minimum score is read on each lookup, so a change in Settings applies without a restart", async () => {
+  let min = 0.5;
+  await using s = await setup(() => min);
+  assertEquals((await s.source.lookup(s.files)).size, 1);
+  min = 0.99;
+  assertEquals((await s.source.lookup(s.files)).size, 0, "0.95 is now below the minimum");
 });
 
 Deno.test("fingerprints are computed once and reused; a file fpcalc cannot read is skipped", async () => {

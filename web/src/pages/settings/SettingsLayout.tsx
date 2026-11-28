@@ -6,18 +6,22 @@ import { navigate, onLinkClick } from "../../router.ts";
 import { SETTINGS_SECTIONS, settingsLabel, type SettingsSection } from "../../settings/sections.ts";
 import { AccountSection } from "./Account.tsx";
 import { FilesNamingSection } from "./FilesNaming.tsx";
+import { IdentificationSection } from "./Identification.tsx";
 import { LibraryInboxSection } from "./LibraryInbox.tsx";
 import { MusicBrainzSection } from "./MusicBrainz.tsx";
 import { ProvidersSection } from "./Providers.tsx";
+import { SignInSection } from "./SignIn.tsx";
 import { TagsCoversSection } from "./TagsCovers.tsx";
 
 const BODY: Record<SettingsSection, () => ComponentChildren> = {
   account: () => <AccountSection />,
   library: () => <LibraryInboxSection />,
   files: () => <FilesNamingSection />,
+  identification: () => <IdentificationSection />,
   tags: () => <TagsCoversSection />,
   providers: () => <ProvidersSection />,
   musicbrainz: () => <MusicBrainzSection />,
+  "sign-in": () => <SignInSection />,
 };
 
 export function SettingsPage({ section }: { section: SettingsSection }) {

@@ -15,8 +15,12 @@ function isPublicMusicBrainz(url: string): boolean {
 
 export const settingsSchema = z.object({
   scanner: z.object({
-    /** Globs relative to the music root, e.g. "Podcasts/**" or "**\/_Incoming". */
-    ignore: z.array(z.string().min(1)).default([]),
+    /** Globs relative to the music root (and the inbox), e.g. "Podcasts/**" or "**\/_Incoming". */
+    ignore: z.array(
+      z.string().trim().min(1).max(200).refine((g) => !g.startsWith("/") && !g.split("/").includes(".."), {
+        message: "A pattern is relative to the library: no leading / and no ..",
+      }),
+    ).max(100).default([]),
     /**
      * The inbox (D60) is also looked at this often, for file systems that send no change events (SMB/NFS
      * mounts, WSL's /mnt/c); 0 = change events only.
@@ -26,7 +30,12 @@ export const settingsSchema = z.object({
   providers: z.object({
     musicbrainz: z.object({
       /** A local mirror for large libraries (§9.3); must end at the /ws/2/ root. */
-      baseUrl: z.url({ protocol: /^https?$/ }).default("https://musicbrainz.org/ws/2/"),
+      baseUrl: z.url({ protocol: /^https?$/ }).transform((u) => u.endsWith("/ws/2") ? `${u}/` : u).refine(
+        (u) => new URL(u).pathname.endsWith("/ws/2/"),
+        {
+          message: "The address must end at the web service root, /ws/2/",
+        },
+      ).default("https://musicbrainz.org/ws/2/"),
       /** Only a mirror may go faster than the public server's 1 request per second (D32). */
       requestsPerSecond: z.number().positive().max(50).default(1),
     }).prefault({}).refine(
@@ -68,9 +77,11 @@ export const settingsSchema = z.object({
       album: z.number().min(0).default(0.10),
       artist: z.number().min(0).default(0.10),
       fingerprint: z.number().min(0).default(0.15),
-    }).prefault({}),
+    }).prefault({}).refine((w) => Object.values(w).some((v) => v > 0), {
+      message: "At least one weight must be above 0",
+    }),
   }).prefault({}).refine((i) => i.reviewThreshold < i.autoThreshold, {
-    message: "reviewThreshold must be below autoThreshold",
+    message: "The possible-match score must be below the sure-match score",
     path: ["reviewThreshold"],
   }),
   proposal: z.object({
@@ -159,7 +170,7 @@ export function identifyConfig(s: Settings): IdentifyConfig {
 }
 
 /** Settings read once at startup (rate limiters, sessions): changing them needs a restart. */
-const STARTUP_ONLY = ["providers.musicbrainz", "providers.acoustid.requestsPerSecond", "auth"];
+export const STARTUP_ONLY = ["providers.musicbrainz", "providers.acoustid.requestsPerSecond", "auth"];
 
 function isObject(v: unknown): v is Record<string, unknown> {
   return !!v && typeof v === "object" && !Array.isArray(v);
@@ -180,6 +191,17 @@ function changedPaths(a: unknown, b: unknown, prefix = ""): string[] {
     );
   }
   return JSON.stringify(a) === JSON.stringify(b) ? [] : [prefix];
+}
+
+const startupOnly = (paths: string[]) =>
+  paths.filter((c) => STARTUP_ONLY.some((s) => c === s || c.startsWith(`${s}.`)));
+
+/**
+ * The startup-only settings saved since Tagmonia started with a different value: still waiting for a restart. A
+ * value changed and then changed back is not.
+ */
+export function restartPending(atStartup: Settings, now: Settings): string[] {
+  return startupOnly(changedPaths(atStartup, now));
 }
 
 export class SettingsError extends Error {
@@ -209,7 +231,7 @@ export async function updateSettings(configDir: string, settings: Settings, patc
   for (const k of Object.keys(parsed.data) as (keyof Settings)[]) {
     (settings as Record<string, unknown>)[k] = parsed.data[k];
   }
-  return changed.filter((c) => STARTUP_ONLY.some((s) => c === s || c.startsWith(`${s}.`)));
+  return startupOnly(changed);
 }
 
 /** Renaming on write (D57): the template in use and whether albums in the library are renamed. */

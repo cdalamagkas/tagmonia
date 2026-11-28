@@ -1,12 +1,18 @@
 /** Providers page (§9.2, §14.3, D46): credentials (never returned), switches, health checks; and settings (§15.2). */
 import { Hono } from "hono";
 import { z } from "zod";
-import type { ProviderDto, ProvidersResponse, SettingsUpdateResponse } from "../../../shared/types.ts";
+import type {
+  ProviderDto,
+  ProvidersResponse,
+  SettingsStatusDto,
+  SettingsUpdateResponse,
+  SignInStatusDto,
+} from "../../../shared/types.ts";
 import type { Db } from "../../db/db.ts";
 import { enqueueProviderTest, providerTestDedupeKey } from "../../jobs/provider_test.ts";
 import type { JobQueue } from "../../jobs/queue.ts";
 import { CredentialError, type CredentialStore, providerDef, PROVIDERS } from "../../providers/credentials.ts";
-import { type Settings, SettingsError, updateSettings } from "../../settings.ts";
+import { restartPending, type Settings, SettingsError, updateSettings } from "../../settings.ts";
 import type { AuthEnv } from "../auth.ts";
 import { toJobDto } from "./library.ts";
 import { bumpGeneration } from "../../library/summary.ts";
@@ -17,6 +23,8 @@ export interface ProviderRouteDeps {
   creds: CredentialStore;
   settings: Settings;
   configDir: string;
+  /** How sign-in is set up (environment only), for Settings → Sign-in. */
+  signIn: SignInStatusDto;
   now?: () => number;
 }
 
@@ -26,6 +34,8 @@ const credentialsBody = z.object({
 
 export function providerRoutes(deps: ProviderRouteDeps) {
   const { db, queue, creds, settings } = deps;
+  // The routes are built once at startup: this is what the running Tagmonia uses for startup-only settings.
+  const atStartup = structuredClone(settings);
   const now = deps.now ?? Date.now;
   return new Hono<AuthEnv>()
     .get("/providers", async (c) => {
@@ -73,6 +83,10 @@ export function providerRoutes(deps: ProviderRouteDeps) {
       return c.json(toJobDto(enqueueProviderTest(queue, def.id)), 202);
     })
     .get("/settings", (c) => c.json(settings))
+    .get("/settings/status", (c) => {
+      const body: SettingsStatusDto = { restartRequired: restartPending(atStartup, settings), signIn: deps.signIn };
+      return c.json(body);
+    })
     .patch("/settings", async (c) => {
       const patch = await c.req.json().catch(() => null);
       if (!patch || typeof patch !== "object" || Array.isArray(patch)) {
@@ -80,7 +94,8 @@ export function providerRoutes(deps: ProviderRouteDeps) {
       }
       try {
         const naming = JSON.stringify(settings.files);
-        const restartRequired = await updateSettings(deps.configDir, settings, patch);
+        await updateSettings(deps.configDir, settings, patch);
+        const restartRequired = restartPending(atStartup, settings);
         // Renaming counts as a change: every release's count may differ now (D75).
         if (JSON.stringify(settings.files) !== naming) bumpGeneration(deps.db);
         const body: SettingsUpdateResponse = { settings, restartRequired };

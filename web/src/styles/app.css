@@ -1439,3 +1439,66 @@ main.tm-settings {
     padding-left: 0;
   }
 }
+/* Settings forms (D75) */
+.tm-form label.tm-inline-field {
+  flex-direction: row;
+  align-items: center;
+  flex-wrap: wrap;
+  font-weight: normal;
+}
+.tm-number-form {
+  gap: 16px;
+}
+.tm-form label.tm-number-field {
+  display: grid;
+  grid-template-columns: minmax(0, 15em) auto;
+  grid-template-rows: auto auto;
+  column-gap: 16px;
+  row-gap: 2px;
+  align-items: center;
+}
+.tm-number-field .tm-small-note {
+  grid-column: 1 / -1;
+  font-weight: normal;
+}
+.tm-number-input {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: normal;
+}
+textarea.tm-ignore {
+  width: 100%;
+  box-sizing: border-box;
+  font-size: 0.9rem;
+  padding: 8px 10px;
+  border: 1px solid var(--tm-rule);
+  border-radius: var(--tm-radius);
+  background: #fff;
+  color: var(--tm-navy);
+  resize: vertical;
+}
+.tm-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 6px 16px;
+  margin: 8px 0 0;
+}
+.tm-facts dt {
+  color: var(--tm-slate);
+}
+.tm-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 520px) {
+  .tm-form label.tm-number-field {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .tm-facts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .tm-facts dd {
+    margin-bottom: 6px;
+  }
+}
