@@ -1,7 +1,6 @@
 services:
   tagmonia:
-    #image: ghcr.io/cdalamagkas/tagmonia:latest # or `build: .`
-    build: .
+    image: ghcr.io/cdalamagkas/tagmonia:latest # or a version, e.g. :0.1.0; or `build: .` from a clone
     container_name: tagmonia
     restart: unless-stopped
     #read_only: true # optional, with the tmpfs below
