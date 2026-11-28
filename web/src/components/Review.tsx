@@ -35,6 +35,7 @@ const PROVIDERS: Record<string, string> = {
   discogs: "Discogs",
   bandcamp: "Bandcamp",
   youtube: "YouTube",
+  acoustid: "AcoustID",
   user: "you",
 };
 

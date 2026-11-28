@@ -3,7 +3,7 @@ import { assert, assertEquals } from "@std/assert";
 import { join } from "node:path";
 import type { Db } from "../../server/db/db.ts";
 import { getCover } from "../../server/db/repo/covers.ts";
-import { reconcileUnit, upsertFile } from "../../server/db/repo/library.ts";
+import { reconcileUnit, setAcoustidId, upsertFile } from "../../server/db/repo/library.ts";
 import { latestProposal, providerMatches } from "../../server/db/repo/proposals.ts";
 import { enqueueIdentify, registerIdentifyJob } from "../../server/jobs/identify.ts";
 import {
@@ -96,6 +96,18 @@ Deno.test("a proposal is built from the release, its genres and its parent works
   assertEquals(status("albumartist"), "changed");
   assertEquals(first.find((f) => f.field === "movementtotal")?.proposed, 4);
   assertEquals(p.unmappedFiles, []);
+});
+
+Deno.test("the AcoustID ID fingerprinting found for a file is proposed with the release's tags (D78)", async () => {
+  const { db, queue, id } = await setup();
+  const files = db.prepare("SELECT id FROM library_file ORDER BY path").all() as { id: number }[];
+  setAcoustidId(db, files[0].id, "aaaaaaaa-0000-4000-8000-000000000001");
+  enqueuePropose(queue, id, BEETHOVEN_5, "user");
+  await queue.drain();
+  const rows = latestProposal(db, id)!.fields.filter((f) => f.field === "acoustid_id");
+  assertEquals(rows.map((r) => [r.fileId, r.proposed, r.status, r.origin]), [
+    [files[0].id, "aaaaaaaa-0000-4000-8000-000000000001", "added", "acoustid"],
+  ]);
 });
 
 Deno.test("rebuilding replaces the unwritten proposal instead of piling up", async () => {

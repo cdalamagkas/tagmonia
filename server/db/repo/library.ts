@@ -495,3 +495,14 @@ export function setFingerprint(db: Db, fileId: number, fp: StoredFingerprint): v
 export function setAcoustidId(db: Db, fileId: number, acoustidId: string | null): void {
   db.prepare("UPDATE library_file SET acoustid_id = ? WHERE id = ?").run(acoustidId, fileId);
 }
+
+/** The AcoustID IDs fingerprinting found for these files (cleared when a file changes); files without one are left out. */
+export function acoustidIds(db: Db, fileIds: number[]): Map<number, string> {
+  const out = new Map<number, string>();
+  const get = db.prepare("SELECT acoustid_id FROM library_file WHERE id = ? AND acoustid_id IS NOT NULL");
+  for (const id of fileIds) {
+    const r = get.get(id) as { acoustid_id: string } | undefined;
+    if (r) out.set(id, r.acoustid_id);
+  }
+  return out;
+}
