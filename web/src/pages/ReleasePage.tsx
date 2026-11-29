@@ -1,6 +1,6 @@
 /**
  * One release (docs/proposals/release-page-restructure.md, D53): a header that says where the release
- * stands and what to do next, then four tabs: Tags (formerly Changes, D66), Match, Files, History. The page loads everything
+ * stands and what to do next, then four tabs: Changes (called Tags for a while, D66, D82), Match, Files, History. The page loads everything
  * once and keeps it live while jobs run (useRelease).
  */
 import type { ComponentChildren } from "preact";
@@ -34,8 +34,8 @@ import {
 import { isLive, type LoadedRelease, useRelease } from "../release/useRelease.ts";
 import { activeSubmission } from "../release/submission.ts";
 
-type Tab = "tags" | "match" | "files" | "history";
-const TABS: Tab[] = ["tags", "match", "files", "history"];
+type Tab = "changes" | "match" | "files" | "history";
+const TABS: Tab[] = ["changes", "match", "files", "history"];
 
 function coverCaption(c: CurrentCoverDto): string {
   const kb = c.size >= 1024 * 1024 ? `${(c.size / 1024 / 1024).toFixed(1)} MB` : `${Math.round(c.size / 1024)} KB`;
@@ -90,7 +90,14 @@ function FileTags({ file }: { file: LibraryFileDto }) {
 }
 
 /** The Files tab: tags shared by the release's files, then each file, expandable to all its tags. */
-function FilesTab({ files, submissions }: { files: LibraryFileDto[]; submissions: FingerprintSubmissionDto[] }) {
+function FilesTab(
+  { files, submissions, acoustid }: {
+    files: LibraryFileDto[];
+    submissions: FingerprintSubmissionDto[];
+    /** The AcoustID line (D80, D81), above the file list. */
+    acoustid: ComponentChildren;
+  },
+) {
   const [open, setOpen] = useState<number | null>(null);
   const multiDisc = new Set(files.map((f) => f.tags.discnumber ?? 1)).size > 1;
   const tags = releaseTags(files);
@@ -119,6 +126,7 @@ function FilesTab({ files, submissions }: { files: LibraryFileDto[]; submissions
         </table>
       )}
       <h2>Files</h2>
+      {acoustid}
       <div class="tm-table-wrap">
         <table class="tm-table">
           <thead>
@@ -198,15 +206,21 @@ function ActionButton(
 
 /** Cover, title, where the tags come from, and where the release stands with what to do next. */
 function Header(
-  { data, status, busy, error, onAction, onSource }: {
+  { data, status, busy, error, onAction, onSource, onIdentify }: {
     data: LoadedRelease;
     status: ReleaseStatus;
     busy: boolean;
     error: string | null;
     onAction: (a: Action) => void;
     onSource: () => void;
+    /** Look the release up again on MusicBrainz and the linked providers (D82): always at the top right. */
+    onIdentify: () => void;
   },
 ) {
+  const ident = data.identification;
+  const identifying = !!ident.job || ident.status === "identifying";
+  // Before the first identification, or after one failed or the files changed, it is the thing to do next.
+  const identifyNext = !data.proposal.proposal && ["new", "changed", "error"].includes(ident.status);
   const { release, files } = data.detail;
   const source = sourceLine(data, (m) => METHOD_LABELS[m as keyof typeof METHOD_LABELS] ?? m);
   const formats = [...new Set(files.map((f) => f.format?.toUpperCase()).filter(Boolean))].join(", ");
@@ -253,14 +267,25 @@ function Header(
         )}
         {error && <p class="tm-error" role="alert">{error}</p>}
       </div>
+      <div class="tm-release-header-actions">
+        <button
+          type="button"
+          class={`tm-button${identifyNext ? "" : " tm-secondary"}`}
+          disabled={busy || identifying}
+          title="Look the release up again on MusicBrainz, with AcoustID and the linked providers"
+          onClick={onIdentify}
+        >
+          {identifying ? "Identifying…" : ident.status === "new" ? "Identify" : "Identify again"}
+        </button>
+      </div>
     </section>
   );
 }
 
 function initialTab(): Tab | null {
   const t = new URLSearchParams(location.search).get("tab");
-  // The Tags tab was called Changes (D66): old links still open it.
-  if (t === "changes") return "tags";
+  // The Changes tab was called Tags for a while (D66, D82): those links still open it.
+  if (t === "tags") return "changes";
   return TABS.includes(t as Tab) ? (t as Tab) : null;
 }
 
@@ -304,8 +329,8 @@ export function ReleasePage({ id }: { id: number }) {
   }
 
   const p = data.proposal.proposal;
-  // Tags when there is something proposed; otherwise Match, where a release is chosen.
-  const tab: Tab = chosenTab ?? (p ? "tags" : "match");
+  // Changes when there is something proposed; otherwise Match, where a release is chosen.
+  const tab: Tab = chosenTab ?? (p ? "changes" : "match");
   const selectTab = (t: Tab) => {
     setChosenTab(t);
     setSearch("tab", t);
@@ -356,7 +381,7 @@ export function ReleasePage({ id }: { id: number }) {
         }
         return;
       case "resolve":
-        selectTab("tags");
+        selectTab("changes");
         return scrollTo("tm-conflicts");
       case "submission":
         openPanel(true);
@@ -375,15 +400,15 @@ export function ReleasePage({ id }: { id: number }) {
   const live = isLive(data);
   const { files } = data.detail;
   const changes = p && isOpen(p) ? changesToWrite(p) : 0;
-  // The Tags tab carries the library's Changes badge (D61, D66): a count to write, or values to choose.
+  // The Changes tab carries the library's Changes badge (D61, D82): a count to write, or values to choose.
   const choices = p && isOpen(p) ? openChoices(p) : 0;
   const tagsBadge: ReleaseChangesDto | null = p && isOpen(p) && !p.stale && (changes > 0 || choices > 0)
     ? { state: choices > 0 ? "choices" : "ready", count: changes, choices }
     : null;
   const tabLabel: Record<Tab, ComponentChildren> = {
-    tags: (
+    changes: (
       <>
-        Tags{tagsBadge && " "}
+        Changes{tagsBadge && " "}
         {tagsBadge && <ChangesBadge changes={tagsBadge} />}
       </>
     ),
@@ -397,7 +422,7 @@ export function ReleasePage({ id }: { id: number }) {
   const propose = async (body: Parameters<typeof api.propose>[1]) => {
     await api.propose(id, body);
     await reload();
-    selectTab("tags");
+    selectTab("changes");
   };
 
   return (
@@ -410,6 +435,7 @@ export function ReleasePage({ id }: { id: number }) {
         error={error ?? loadError}
         onAction={onAction}
         onSource={() => selectTab("match")}
+        onIdentify={() => act(() => api.identify(id, {}))}
       />
       {showPanel && (
         <AddToMusicBrainz
@@ -420,7 +446,7 @@ export function ReleasePage({ id }: { id: number }) {
           building={!!data.proposal.job}
           onReload={reload}
           onClose={() => openPanel(false)}
-          onShowChanges={() => selectTab("tags")}
+          onShowChanges={() => selectTab("changes")}
         />
       )}
       <div class="tm-tabs" role="tablist" aria-label="Release" hidden={showPanel}>
@@ -440,7 +466,7 @@ export function ReleasePage({ id }: { id: number }) {
         ))}
       </div>
       <div role="tabpanel" id={`tm-panel-${tab}`} aria-labelledby={`tm-tab-${tab}`} hidden={showPanel}>
-        {tab === "tags" && (
+        {tab === "changes" && (
           <>
             <Review
               releaseId={id}
@@ -461,6 +487,7 @@ export function ReleasePage({ id }: { id: number }) {
             evidence={data.proposal.evidence}
             proposeError={data.proposal.proposeError}
             files={files}
+            fingerprintAvailable={data.detail.fingerprint.available}
             onReload={reload}
             onChoose={(releaseMbid) => propose({ releaseMbid })}
             onChooseProvider={(providerUrl) => propose({ providerUrl })}
@@ -476,15 +503,20 @@ export function ReleasePage({ id }: { id: number }) {
               live={live}
               onReload={reload}
             />
-            <Fingerprints
-              fingerprint={data.detail.fingerprint}
+            <FilesTab
               files={files}
-              busy={busy}
-              onFingerprint={() => act(() => api.fingerprint(id))}
-              onSubmit={() => act(() => api.submitFingerprints(id))}
-              onCheck={() => act(() => api.checkSubmissions(id))}
+              submissions={data.detail.fingerprint.submit.submissions}
+              acoustid={
+                <Fingerprints
+                  fingerprint={data.detail.fingerprint}
+                  files={files}
+                  busy={busy}
+                  onFingerprint={() => act(() => api.fingerprint(id))}
+                  onSubmit={() => act(() => api.submitFingerprints(id))}
+                  onCheck={() => act(() => api.checkSubmissions(id))}
+                />
+              }
             />
-            <FilesTab files={files} submissions={data.detail.fingerprint.submit.submissions} />
           </>
         )}
         {tab === "history" && (

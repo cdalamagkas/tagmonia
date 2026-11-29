@@ -337,7 +337,7 @@ function SearchTermsForm(
                 </button>
               )
           )}
-          {usedAsTags && <span class="tm-muted">The Tags tab holds your terms as tags.</span>}
+          {usedAsTags && <span class="tm-muted">The Changes tab holds your terms as tags.</span>}
           {" · "}
           <button type="button" class="tm-linklike tm-small-link" disabled={off} onClick={() => act(onClear)}>
             Forget these terms
@@ -524,8 +524,21 @@ function nothingYet(d: IdentificationDto, busy: boolean): string {
 }
 
 export function Identification(
-  { releaseId, data, proposal, evidence, proposeError, files, onReload, onChoose, onChooseProvider }: {
+  {
+    releaseId,
+    data,
+    proposal,
+    evidence,
+    proposeError,
+    files,
+    fingerprintAvailable,
+    onReload,
+    onChoose,
+    onChooseProvider,
+  }: {
     releaseId: number;
+    /** An AcoustID key is set, so "Find by AcoustID fingerprint" can run (D83). */
+    fingerprintAvailable: boolean;
     /** Loaded and kept live by the release page (D53). */
     data: IdentificationDto;
     proposal: ProposalDto | null;
@@ -610,11 +623,14 @@ export function Identification(
           <div class="tm-actions">
             <button
               type="button"
-              class="tm-button tm-secondary"
-              onClick={() => run(() => api.identify(releaseId, {}))}
-              disabled={busy}
+              class="tm-button tm-secondary tm-small"
+              disabled={busy || !fingerprintAvailable}
+              title={fingerprintAvailable
+                ? "Identify again with each track's fingerprint looked up on AcoustID: the releases its recordings are on join the candidates"
+                : "Add an AcoustID key under Settings → Providers to find releases by fingerprint"}
+              onClick={() => run(() => api.identify(releaseId, { byFingerprint: true }))}
             >
-              {busy ? "Identifying…" : "Identify again"}
+              Find by AcoustID fingerprint
             </button>
           </div>
         </div>

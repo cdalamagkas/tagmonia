@@ -170,6 +170,45 @@ Deno.test("fingerprints are not computed when an earlier method is already confi
   assertEquals(fp.calls.length, 0);
 });
 
+Deno.test("Find by AcoustID fingerprint: AcoustID even after a confident match, asked afresh, its releases joining (D83)", async () => {
+  const other = variant(base, OTHER, { releaseGroup: crypto.randomUUID() });
+  const mb = new FakeMb([base, other]);
+  const opts: unknown[] = [];
+  const fp = fakeFingerprints(() => [OTHER], recordingOf);
+  const source: FingerprintSource = {
+    lookup(files, signal, o) {
+      opts.push(o);
+      return fp.source.lookup(files, signal, o);
+    },
+  };
+  const r = await identify(
+    evidenceFor(base, { albumMbid: BEETHOVEN_5 }),
+    mb,
+    "Album",
+    undefined,
+    undefined,
+    source,
+    { byFingerprint: true },
+  );
+  assertEquals(r.methodsTried, ["existing_mbid", "fingerprint"]);
+  assertEquals(opts, [{ fresh: true }], "not from the 30-day cache");
+  assertEquals(r.ranked.map((m) => m.releaseId).sort(), [BEETHOVEN_5, OTHER].sort(), "the AcoustID release joined");
+  assertEquals(r.ranked.find((m) => m.releaseId === OTHER)?.method, "fingerprint");
+});
+
+Deno.test("without byFingerprint the usual order still skips AcoustID once confident, and uses the cache", async () => {
+  const mb = new FakeMb([base]);
+  const opts: unknown[] = [];
+  const source: FingerprintSource = {
+    lookup(files, _s, o) {
+      opts.push(o);
+      return Promise.resolve(new Map(files.map((f) => [f.fileId, { recordingIds: [], releaseIds: [] }])));
+    },
+  };
+  await identify({ files: filesFor(base, { tagged: false }) }, mb, "", undefined, undefined, source);
+  assertEquals(opts, [{ fresh: false }]);
+});
+
 Deno.test("releases most files point at are looked up first", async () => {
   const other = variant(base, OTHER, { releaseGroup: crypto.randomUUID() });
   const mb = new FakeMb([base, other]);

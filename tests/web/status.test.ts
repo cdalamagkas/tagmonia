@@ -401,7 +401,9 @@ Deno.test("renaming counts as one change, only when included and no name is take
 
 Deno.test("no proposal yet: identification decides the next action", () => {
   const noProposal = (identification: Partial<IdentificationDto>) => say(state({ proposal: null, identification }));
-  assertEquals(noProposal({ status: "new" }).slice(1, 3), ["Not identified yet", "identify"]);
+  // The header's Identify button is the action there (D82): the status line does not repeat it.
+  assertEquals(noProposal({ status: "new" }).slice(1, 3), ["Not identified yet", null]);
+  assertEquals(noProposal({ status: "error", error: "x" }).slice(1, 3), ["Identification failed: x", null]);
   assertEquals(noProposal({ status: "no_match", matches: [] }).slice(1, 4), [
     "Not on MusicBrainz as far as Tagmonia can tell",
     "match",
@@ -461,4 +463,47 @@ Deno.test("a release's location reads as a path from the library or the inbox", 
   assertEquals(locationLabel(""), "Library");
   assertEquals(locationLabel("@inbox/Download 1"), "Inbox / Download 1");
   assertEquals(locationLabel("@inbox"), "Inbox");
+});
+
+Deno.test("the AcoustID line: what is under way or waiting, and the error to show (D82)", async () => {
+  const { acoustidError, acoustidStatus } = await import("../../web/src/release/acoustid.ts");
+  const now = 10_000_000;
+  const base = {
+    available: true,
+    job: null,
+    submit: {
+      available: true,
+      eligible: 2,
+      job: null,
+      submissions: [] as { fileId: number; recordingMbid: string; status: string; acoustidId: null; submittedAt: 1 }[],
+      check: { lastCheckedAt: null as number | null, nextCheckAt: null as number | null, running: false, error: null },
+    },
+  };
+  assertEquals(acoustidStatus(base, now), null);
+  const running = { id: 1, kind: "fingerprint", state: "running" as const, progress: null, result: null, error: null };
+  assertEquals(
+    acoustidStatus({ ...base, job: { ...running, createdAt: 1, startedAt: 1, finishedAt: null } }, now),
+    "fingerprinting…",
+  );
+  const pending = {
+    ...base,
+    submit: {
+      ...base.submit,
+      submissions: [{ fileId: 1, recordingMbid: "r", status: "pending", acoustidId: null, submittedAt: 1 as const }],
+      check: { ...base.submit.check, lastCheckedAt: now - 120_000, nextCheckAt: now + 240_000 },
+    },
+  };
+  assertEquals(acoustidStatus(pending, now), "1 submitted, waiting for AcoustID (asked 2 min ago)");
+  assertEquals(
+    acoustidStatus(
+      { ...pending, submit: { ...pending.submit, check: { ...pending.submit.check, nextCheckAt: now } } },
+      now,
+    ),
+    "1 submitted, waiting for AcoustID (checking now…)",
+  );
+  assertEquals(acoustidError(base), null);
+  assertEquals(
+    acoustidError({ ...base, submit: { ...base.submit, check: { ...base.submit.check, error: "refused" } } }),
+    "refused",
+  );
 });

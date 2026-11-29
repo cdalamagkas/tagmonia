@@ -108,7 +108,11 @@ function toFileDto(f: StoredFile, fp?: { fingerprinted: boolean; acoustidId: str
   };
 }
 
-const identifyBody = z.object({ releaseUrl: z.string().max(500).optional() }).strict();
+const identifyBody = z.object({
+  releaseUrl: z.string().max(500).optional(),
+  /** "Find by AcoustID fingerprint" (D83): AcoustID always included, asked afresh. */
+  byFingerprint: z.literal(true).optional(),
+}).strict().refine((b) => !(b.releaseUrl && b.byFingerprint), { message: "give a release link or byFingerprint" });
 const proposeBody = z.union([
   z.object({ releaseMbid: mbidSchema, server: z.literal("https://test.musicbrainz.org").optional() }).strict(),
   z.object({ providerUrl: z.string().max(500) }).strict(),
@@ -608,7 +612,17 @@ export function libraryRoutes(deps: LibraryRouteDeps) {
           );
         }
       }
-      const [job] = enqueueIdentify(queue, [id], releaseMbid);
+      if (body.data.byFingerprint) {
+        if (!(deps.fingerprints && await deps.fingerprints())) return c.json({ error: NO_ACOUSTID_KEY }, 409);
+        // Joining a queued run would silently run it without the fingerprints.
+        if (queue.live(identifyDedupeKey(id))) {
+          return c.json(
+            { error: "Identification is already running for this release; try again when it finishes" },
+            409,
+          );
+        }
+      }
+      const [job] = enqueueIdentify(queue, [id], releaseMbid, { byFingerprint: body.data.byFingerprint });
       return c.json(toJobDto(job), 202);
     })
     .get("/releases/:id{[0-9]+}/proposal", (c) => {

@@ -1,4 +1,4 @@
-/** The prepared changes of a release in a few words (D61): in the library list, and on the release's Tags tab. */
+/** The prepared changes of a release in a few words (D61): in the library list, and on the release's Changes tab. */
 import type { ReleaseChangesDto } from "../../../shared/types.ts";
 import { changesLabel } from "../release/status.ts";
 

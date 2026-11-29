@@ -43,7 +43,7 @@ MusicBrainz does not have yet can be tagged from another source and added to Mus
 - Identifies each release on MusicBrainz from existing MusicBrainz IDs, barcode or catalog number, a text search, and
   optional AcoustID fingerprints. Albums with missing tracks are recognised.
 - Similar editions are never picked silently: they are shown side by side to choose from. When nothing fits, search
-  with your own terms or paste a MusicBrainz link.
+  with your own terms, find it by AcoustID fingerprint, or paste a MusicBrainz link.
 
 **Review**
 
@@ -85,7 +85,7 @@ MusicBrainz does not have yet can be tagged from another source and added to Mus
 1. **Scan.** Tagmonia reads your library (and inbox) and groups the files into releases.
 2. **Identify.** Each release is matched on MusicBrainz in the background, at MusicBrainz's limit of one request a
    second. Sure matches get their changes prepared; the others ask you to choose.
-3. **Review.** Each release's page says where it stands and what to do next. The Tags tab shows each change.
+3. **Review.** Each release's page says where it stands and what to do next. The Changes tab shows each change, the Files tab what the files hold now; **Identify again** at the top right looks the release up again.
 4. **Write.** The files are written only when you say so, one release or many at once. Each write can be undone from
    the release's History.
 

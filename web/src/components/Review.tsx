@@ -1,5 +1,5 @@
 /**
- * The Tags tab, formerly Changes (D66; §10; docs/proposals/release-page-restructure.md, D53, D56): Needs your choice, the
+ * The Changes tab (called Tags for a while, D66, D82; §10; docs/proposals/release-page-restructure.md, D53, D56): Needs your choice, the
  * cover, then a table for the album and one per track, each row a field with its current and proposed
  * value and a checkbox ("include in the write"). Only what would change is listed unless "Show all
  * fields" is on. Clicking a new value edits it; the ⋯ menu holds the rest. The write bar below says how
