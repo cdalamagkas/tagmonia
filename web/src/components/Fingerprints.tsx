@@ -6,16 +6,17 @@
  */
 import { useState } from "preact/hooks";
 import type { FingerprintSubmissionDto, LibraryFileDto, ReleaseDetail } from "../../../shared/types.ts";
-import { when } from "../format.ts";
+import { relative, when } from "../format.ts";
 import { onLinkClick } from "../router.ts";
 
 export function Fingerprints(
-  { fingerprint, files, busy, onFingerprint, onSubmit }: {
+  { fingerprint, files, busy, onFingerprint, onSubmit, onCheck }: {
     fingerprint: ReleaseDetail["fingerprint"];
     files: LibraryFileDto[];
     busy: boolean;
     onFingerprint: () => void;
     onSubmit: () => void;
+    onCheck: () => void;
   },
 ) {
   const [confirm, setConfirm] = useState(false);
@@ -73,9 +74,30 @@ export function Fingerprints(
             setConfirm(false);
             onSubmit();
           }}
+          onCheck={onCheck}
         />
       )}
     </section>
+  );
+}
+
+/** Where the status checks stand while AcoustID has not imported everything yet. */
+function CheckLine({ check }: { check: ReleaseDetail["fingerprint"]["submit"]["check"] }) {
+  const parts = [
+    check.lastCheckedAt ? `AcoustID last asked ${relative(check.lastCheckedAt)}` : "AcoustID not asked yet",
+    check.running || (check.nextCheckAt !== null && check.nextCheckAt <= Date.now())
+      ? "checking now…"
+      : check.nextCheckAt !== null
+      ? `next check ${relative(check.nextCheckAt)}`
+      : "no more automatic checks",
+  ];
+  return (
+    <>
+      <span class="tm-muted">
+        {` · ${parts.join(" · ")}. AcoustID imports submissions in the background; it can take a while.`}
+      </span>
+      {check.error && <span class="tm-error">{` The last check failed: ${check.error}`}</span>}
+    </>
   );
 }
 
@@ -87,12 +109,13 @@ export function submissionSummary(subs: FingerprintSubmissionDto[]): string {
 }
 
 function Submit(
-  { submit, busy, confirm, setConfirm, onSubmit }: {
+  { submit, busy, confirm, setConfirm, onSubmit, onCheck }: {
     submit: ReleaseDetail["fingerprint"]["submit"];
     busy: boolean;
     confirm: boolean;
     setConfirm: (v: boolean) => void;
     onSubmit: () => void;
+    onCheck: () => void;
   },
 ) {
   const job = submit.job;
@@ -108,9 +131,19 @@ function Submit(
       {submit.submissions.length > 0 && (
         <p class="tm-small-note">
           Submitted: {submissionSummary(submit.submissions)}
-          {submit.submissions.some((s) => s.status === "pending") && (
-            <span class="tm-muted">(AcoustID imports them in the background, usually within minutes)</span>
-          )}
+          {submit.submissions.some((s) => s.status === "pending") && <CheckLine check={submit.check} />}
+        </p>
+      )}
+      {submit.submissions.some((s) => s.status === "pending") && (
+        <p>
+          <button
+            type="button"
+            class="tm-button tm-secondary tm-small"
+            disabled={busy || submit.check.running}
+            onClick={onCheck}
+          >
+            Check now
+          </button>
         </p>
       )}
       {running && <p class="tm-muted" role="status">Submitting…</p>}

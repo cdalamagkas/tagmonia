@@ -52,8 +52,14 @@ import {
 } from "../../jobs/propose.ts";
 import { getSearchTerms, searchTermsSchema, setSearchTerms } from "../../db/repo/search_terms.ts";
 import { enqueueFingerprint, fingerprintDedupeKey, NO_ACOUSTID_KEY } from "../../jobs/fingerprint.ts";
-import { enqueueSubmit, recordingOf, submitDedupeKey } from "../../jobs/acoustid_submit.ts";
-import { submissionsFor } from "../../db/repo/acoustid_submissions.ts";
+import {
+  checkState,
+  enqueueCheckNow,
+  enqueueSubmit,
+  recordingOf,
+  submitDedupeKey,
+} from "../../jobs/acoustid_submit.ts";
+import { pendingSubmissionIds, submissionsFor } from "../../db/repo/acoustid_submissions.ts";
 import { USER_KEY_MISSING } from "../../providers/acoustid.ts";
 import { mbidSchema } from "../../providers/musicbrainz/schema.ts";
 import { getEvidenceLink, removeEvidenceLink, setEvidenceLink } from "../../db/repo/evidence.ts";
@@ -511,6 +517,7 @@ export function libraryRoutes(deps: LibraryRouteDeps) {
             eligible: r.files.filter((f) => !f.readError && recordingOf(f.tags)).length,
             job: submitJob ? (toJobDto(submitJob) as ReleaseDetail["fingerprint"]["submit"]["job"]) : null,
             submissions: [...latest.values()],
+            check: checkState(db, queue, r.release.id),
           },
         },
       };
@@ -566,6 +573,16 @@ export function libraryRoutes(deps: LibraryRouteDeps) {
       const blocked = submitBlocker(id);
       if (blocked === NO_RECORDINGS) return c.json({ error: `Nothing to submit: ${NO_RECORDINGS}` }, 409);
       return c.json(toJobDto(enqueueSubmit(queue, id)), 202);
+    })
+    // Check now (D81): ask AcoustID at once how the release's submissions stand.
+    .post("/releases/:id{[0-9]+}/acoustid/check", async (c) => {
+      const id = Number(c.req.param("id"));
+      if (!identificationState(db, id)) return c.json({ error: "not found" }, 404);
+      if (!(deps.fingerprints && await deps.fingerprints())) return c.json({ error: NO_ACOUSTID_KEY }, 409);
+      if (pendingSubmissionIds(db, id).length === 0) {
+        return c.json({ error: "No submission is waiting for AcoustID" }, 409);
+      }
+      return c.json(toJobDto(enqueueCheckNow(queue, id, Date.now())), 202);
     })
     // Fingerprint now (D80): every file fingerprinted and looked up on AcoustID, then the proposal built again.
     .post("/releases/:id{[0-9]+}/fingerprint", async (c) => {

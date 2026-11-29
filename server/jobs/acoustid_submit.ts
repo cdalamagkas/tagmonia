@@ -13,6 +13,8 @@ import type { Db } from "../db/db.ts";
 import {
   addSubmission,
   alreadySubmitted,
+  lastChecked,
+  markChecked,
   pendingSubmissionIds,
   setSubmissionStatus,
   submissionsFor,
@@ -63,7 +65,12 @@ export interface SubmitResult {
 }
 
 const payloadSchema = z.object({ candidateId: z.number().int().positive() });
-const checkSchema = z.object({ candidateId: z.number().int().positive(), round: z.number().int().min(0) });
+const checkSchema = z.object({
+  candidateId: z.number().int().positive(),
+  round: z.number().int().min(0),
+  /** "Check now": once, without starting a new series of checks. */
+  manual: z.boolean().optional(),
+});
 
 export function submitDedupeKey(candidateId: number): string {
   return `${ACOUSTID_SUBMIT_JOB}:${candidateId}`;
@@ -163,15 +170,18 @@ export function registerAcoustIdSubmitJobs(queue: JobQueue, deps: AcoustIdSubmit
     return result;
   });
 
+  // A check is one small request the user waits on (the badge stays "submitted" until it runs): it goes before
+  // background identification, which after a scan can fill the queue for hours (D76).
   queue.register(ACOUSTID_CHECK_JOB, async ({ job, signal }) => {
     const p = checkSchema.safeParse(job.payload);
     if (!p.success) throw new PermanentJobError("invalid check payload");
-    const { candidateId, round } = p.data;
+    const { candidateId, round, manual } = p.data;
     const ids = pendingSubmissionIds(deps.db, candidateId);
     if (ids.length === 0) return { pending: 0 };
     const services = await deps.acoustid();
     if (!services) return { pending: ids.length };
     const states = await services.client.submissionStatus(ids, signal).catch(keyError);
+    markChecked(deps.db, candidateId, now());
     let learned = false;
     const rows = submissionsFor(deps.db, candidateId);
     for (const s of states) {
@@ -187,10 +197,42 @@ export function registerAcoustIdSubmitJobs(queue: JobQueue, deps: AcoustIdSubmit
     }
     if (learned) rebuildProposal(deps.db, deps.queue, candidateId);
     const pending = pendingSubmissionIds(deps.db, candidateId).length;
-    if (pending > 0 && round + 1 < CHECK_ROUNDS) {
+    if (pending > 0 && !manual && round + 1 < CHECK_ROUNDS) {
       enqueueCheck(deps.queue, candidateId, round + 1, now() + Math.min(FIRST_CHECK_MS * 2 ** (round + 1), 3_600_000));
     }
     return { pending };
+  }, { first: true });
+}
+
+/** How the status checks of a release's submissions stand, for the Files tab (D81). */
+export interface CheckState {
+  lastCheckedAt: number | null;
+  /** The next check queued (scheduled, or "Check now"), if any. */
+  nextCheckAt: number | null;
+  /** A check is running now. */
+  running: boolean;
+  /** The latest check failed, with why. */
+  error: string | null;
+}
+
+export function checkState(db: Db, queue: JobQueue, candidateId: number): CheckState {
+  const jobs = queue.withKeyPrefix(`${ACOUSTID_CHECK_JOB}:${candidateId}:`);
+  const queued = jobs.filter((j) => j.state === "queued").map((j) => j.runAfter);
+  const latest = jobs.find((j) => j.state !== "queued" && j.state !== "running");
+  return {
+    lastCheckedAt: lastChecked(db, candidateId),
+    nextCheckAt: queued.length ? Math.min(...queued) : null,
+    running: jobs.some((j) => j.state === "running"),
+    error: latest?.state === "failed" ? latest.error : null,
+  };
+}
+
+/** "Check now" (D81): asks AcoustID once, before background work; a series already scheduled goes on. */
+export function enqueueCheckNow(queue: JobQueue, candidateId: number, now: number): Job {
+  return queue.enqueue(ACOUSTID_CHECK_JOB, { candidateId, round: 0, manual: true }, {
+    dedupeKey: `${ACOUSTID_CHECK_JOB}:${candidateId}:now`,
+    runAfter: now,
+    maxAttempts: 1,
   });
 }
 

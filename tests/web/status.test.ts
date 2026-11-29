@@ -444,3 +444,13 @@ Deno.test("the library's Changes column in a few words (D61)", () => {
   assertEquals(changesLabel({ state: "stale", count: 3, choices: 0 }).tone, "warn");
   assertEquals(changesLabel({ state: "written", count: 0, choices: 0 }).label, "–", "nothing new since the write");
 });
+
+Deno.test("times near now read as minutes or hours, past or to come", async () => {
+  const { relative } = await import("../../web/src/format.ts");
+  const now = 1_000_000_000;
+  assertEquals(relative(now - 20_000, now), "just now");
+  assertEquals(relative(now + 20_000, now), "in less than a minute");
+  assertEquals(relative(now - 3 * 60_000, now), "3 min ago");
+  assertEquals(relative(now + 4 * 60_000, now), "in 4 min");
+  assertEquals(relative(now - 2 * 3_600_000, now), "2 h ago");
+});

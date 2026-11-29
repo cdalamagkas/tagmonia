@@ -481,6 +481,7 @@ export function ReleasePage({ id }: { id: number }) {
               busy={busy}
               onFingerprint={() => act(() => api.fingerprint(id))}
               onSubmit={() => act(() => api.submitFingerprints(id))}
+              onCheck={() => act(() => api.checkSubmissions(id))}
             />
             <FilesTab files={files} submissions={data.detail.fingerprint.submit.submissions} />
           </>
