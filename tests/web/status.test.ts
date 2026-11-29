@@ -507,3 +507,41 @@ Deno.test("the AcoustID line: what is under way or waiting, and the error to sho
     "refused",
   );
 });
+
+Deno.test("history: the album's changes once, the rest per track, and a line saying what changed (D85)", async () => {
+  const { batchSummary, batchView } = await import("../../web/src/release/history.ts");
+  const file = (path: string, changes: { field: string; before: unknown; after: unknown }[], cover = null) => ({
+    path,
+    status: "written" as const,
+    error: null,
+    kind: "tags" as const,
+    changes,
+    cover,
+  });
+  const date = { field: "date", before: "2019", after: "2019-05-03" };
+  const b = {
+    id: 1,
+    kind: "write" as const,
+    status: "done" as const,
+    proposalId: 1,
+    undoesBatchId: null,
+    startedAt: 1,
+    finishedAt: 2,
+    counts: { written: 2, skipped: 0, failed: 0 },
+    error: null,
+    files: [
+      file("A/01.flac", [date, { field: "title", before: "uno", after: "One" }]),
+      file("A/02.flac", [date]),
+      { ...file("A/cover.jpg", []), kind: "folder_image" as const, cover: "added" as const },
+    ],
+    moves: [],
+    undoable: true,
+  };
+  const v = batchView(b as never);
+  assertEquals(v.album, [date]);
+  assertEquals(v.tracks, [{ path: "A/01.flac", changes: [{ field: "title", before: "uno", after: "One" }] }]);
+  assertEquals(v.cover, { added: 1, replaced: 0, removed: 0 });
+  assertEquals(batchSummary(b as never), "Changed date, title · cover");
+  assertEquals(batchSummary({ ...b, kind: "undo" } as never), "Put back date, title · cover");
+  assertEquals(batchSummary({ ...b, files: [] } as never), "nothing changed");
+});

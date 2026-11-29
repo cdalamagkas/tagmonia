@@ -255,3 +255,25 @@ Deno.test("a restore that does not read back either is reported as failed, never
   assert(backup.error.includes("original tags are in this backup"), backup.error);
   assertEquals(JSON.parse(backup.tags_before).title, s.files[2].tags.title, "the original is kept for recovery");
 });
+
+Deno.test("history says what a real write and its undo changed, file by file (D85)", async () => {
+  const { history } = await import("../../server/http/routes/writes.ts");
+  const { batchView } = await import("../../web/src/release/history.ts");
+  await using s = await setup();
+  const before = await Promise.all(s.files.map((f) => read(s, f.path)));
+  const w = await writeProposal(s.deps, propose(s));
+  const [write] = history(s.db, s.candidateId, false);
+  const v = batchView(write);
+  // The same on every file: the album's, shown once; the titles differ per track.
+  assertEquals(v.album.map((c) => c.field).sort(), ["album", "genre"]);
+  assertEquals(v.album.find((c) => c.field === "album")?.after, "New Album");
+  assertEquals(v.tracks.length, 3);
+  for (const [i, t] of v.tracks.entries()) {
+    const title = t.changes.find((c) => c.field === "title")!;
+    assertEquals([title.before ?? null, title.after], [before[i].title ?? null, `Track ${i + 1}`], t.path);
+  }
+  await undoBatch(s.deps, w.batchId);
+  const [undo] = history(s.db, s.candidateId, false);
+  const u = batchView(undo);
+  assertEquals([undo.kind, u.album.find((c) => c.field === "album")?.before], ["undo", "New Album"]);
+});

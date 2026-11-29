@@ -1,6 +1,7 @@
 /** Writing reviewed proposals and undoing writes (§11.3). Both refuse in read-only mode. */
 import { Hono } from "hono";
 import type { HistoryResponse, WriteBatchDto } from "../../../shared/types.ts";
+import { type BackupRecord, coverChange, fieldChanges } from "../../write/history.ts";
 import type { Db } from "../../db/db.ts";
 import { getProposal, setProposalState } from "../../db/repo/proposals.ts";
 import { writeBlocker } from "../../write/checks.ts";
@@ -32,11 +33,47 @@ interface BatchRow {
   finished_at: number | null;
 }
 
+interface FileBackupRow {
+  path: string;
+  status: WriteBatchDto["files"][number]["status"];
+  error: string | null;
+  kind: "tags" | "folder_image";
+  tags_before: string | null;
+  change: string | null;
+  tags_after: string | null;
+  pictures_before: string | null;
+  pictures_after: string | null;
+}
+
+// deno-lint-ignore no-explicit-any -- stored JSON, written by Tagmonia itself (server/write/apply.ts)
+const parse = (s: string | null): any => s ? JSON.parse(s) : null;
+
 export function history(db: Db, candidateId: number, writeLive: boolean): WriteBatchDto[] {
   const rows = db.prepare("SELECT * FROM write_batch WHERE candidate_id = ? ORDER BY id DESC").all(
     candidateId,
   ) as unknown as BatchRow[];
-  const files = db.prepare("SELECT path, status, error FROM file_backup WHERE write_batch_id = ? ORDER BY path");
+  const files = db.prepare(
+    `SELECT path, status, error, kind, tags_before, change, tags_after, pictures_before, pictures_after
+     FROM file_backup WHERE write_batch_id = ? ORDER BY path`,
+  );
+  const toFile = (r: FileBackupRow): WriteBatchDto["files"][number] => {
+    const rec: BackupRecord = {
+      kind: r.kind,
+      tagsBefore: parse(r.tags_before),
+      change: parse(r.change),
+      tagsAfter: parse(r.tags_after),
+      picturesBefore: parse(r.pictures_before),
+      picturesAfter: parse(r.pictures_after),
+    };
+    return {
+      path: r.path,
+      status: r.status,
+      error: r.error,
+      kind: r.kind,
+      changes: fieldChanges(rec),
+      cover: coverChange(rec),
+    };
+  };
   const moves = db.prepare(
     'SELECT kind, from_path AS "from", to_path AS "to", status, error FROM file_move WHERE write_batch_id = ? ORDER BY id',
   );
@@ -50,7 +87,7 @@ export function history(db: Db, candidateId: number, writeLive: boolean): WriteB
     finishedAt: b.finished_at,
     counts: { written: b.files_written, skipped: b.files_skipped, failed: b.files_failed },
     error: b.error,
-    files: files.all(b.id) as unknown as WriteBatchDto["files"],
+    files: (files.all(b.id) as unknown as FileBackupRow[]).map(toFile),
     moves: moves.all(b.id) as unknown as WriteBatchDto["moves"],
     undoable: b.kind === "write" && (b.status === "done" || b.status === "partial") && b.files_written > 0 &&
       !writeLive,

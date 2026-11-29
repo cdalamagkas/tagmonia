@@ -305,6 +305,8 @@ export function ReleasePage({ id }: { id: number }) {
   const { data, error: loadError, reload } = useRelease(id);
   const [chosenTab, setChosenTab] = useState<Tab | null>(initialTab);
   const [panel, setPanel] = useState(initialPanel);
+  /** The header's Undo: the write to ask about on the History tab (n changes each time, so asking again re-opens). */
+  const [undoAsk, setUndoAsk] = useState<{ id: number; n: number } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
@@ -370,8 +372,10 @@ export function ReleasePage({ id }: { id: number }) {
       case "identify":
         return act(() => api.identify(id, {}));
       case "undo": {
+        // Never at once (D85): the History tab shows what the write changed and asks.
         const batch = undoableBatch(data.history);
-        return batch && act(() => api.undo(batch.id));
+        if (batch) setUndoAsk({ id: batch.id, n: (undoAsk?.n ?? 0) + 1 });
+        return selectTab("history");
       }
       case "match":
         selectTab("match");
@@ -523,6 +527,7 @@ export function ReleasePage({ id }: { id: number }) {
           <History
             data={data.history}
             readOnly={data.proposal.readOnly}
+            ask={undoAsk}
             onUndo={(b) => act(() => api.undo(b.id))}
           />
         )}
