@@ -52,6 +52,8 @@ export interface SubmitResult {
   /** Files whose tags carry a MusicBrainz recording ID. */
   eligible: number;
   submitted: number;
+  /** Sent, but left out of AcoustID's answer: not taken, and may be sent again. */
+  refused: number;
   /** AcoustID already links the fingerprint to that recording. */
   linked: number;
   /** Sent before with the same audio. */
@@ -90,13 +92,22 @@ export function registerAcoustIdSubmitJobs(queue: JobQueue, deps: AcoustIdSubmit
     const services = await deps.acoustid();
     if (!services) throw new PermanentJobError(NO_ACOUSTID_KEY);
     const eligible = found.files.filter((f) => !f.readError && recordingOf(f.tags));
-    const result: SubmitResult = { eligible: eligible.length, submitted: 0, linked: 0, already: 0, unfingerprinted: 0 };
+    const result: SubmitResult = {
+      eligible: eligible.length,
+      submitted: 0,
+      refused: 0,
+      linked: 0,
+      already: 0,
+      unfingerprinted: 0,
+    };
     if (eligible.length === 0) return result;
 
     // Fingerprints every file (kept for next time) and tells which recordings AcoustID links each to already.
     const matches = await services.source.lookup(
       eligible.map((f) => ({ fileId: f.id, path: f.path, durationMs: f.durationMs })),
       signal,
+      // Not cached: a recent import must count as "already on AcoustID".
+      { fresh: true },
     ).catch(keyError);
 
     const send: { fileId: number; sha: string; item: FingerprintSubmission }[] = [];
@@ -133,18 +144,20 @@ export function registerAcoustIdSubmitJobs(queue: JobQueue, deps: AcoustIdSubmit
       const chunk = send.slice(i, i + BATCH);
       const states = await services.client.submit(chunk.map((c) => c.item), signal).catch(keyError);
       chunk.forEach((c, j) => {
+        const state = states[j];
         addSubmission(deps.db, {
           candidateId,
           fileId: c.fileId,
           recordingMbid: c.item.recordingMbid,
           fingerprintSha256: c.sha,
-          submissionId: states[j].id,
-          status: states[j].status,
-          error: null,
+          submissionId: state?.id ?? null,
+          status: state?.status ?? "failed",
+          error: state ? null : "AcoustID did not take it",
           submittedAt: now(),
         });
+        if (state) result.submitted++;
+        else result.refused++;
       });
-      result.submitted += chunk.length;
     }
     if (result.submitted > 0) enqueueCheck(deps.queue, candidateId, 0, now() + FIRST_CHECK_MS);
     return result;

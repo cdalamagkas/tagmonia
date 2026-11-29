@@ -111,7 +111,14 @@ Deno.test("only fingerprints AcoustID lacks are sent, with their recording; a ch
   const t = await setup();
   const job = enqueueSubmit(t.queue, t.id);
   await t.queue.drain();
-  assertEquals(t.queue.get(job.id)!.result, { eligible: 4, submitted: 2, linked: 1, already: 0, unfingerprinted: 1 });
+  assertEquals(t.queue.get(job.id)!.result, {
+    eligible: 4,
+    submitted: 2,
+    refused: 0,
+    linked: 1,
+    already: 0,
+    unfingerprinted: 1,
+  });
   assertEquals(t.sent.length, 1, "one request");
   assertEquals(t.sent[0].map((s) => [s.fingerprint, s.recordingMbid, s.fileFormat, s.bitrateKbps]), [
     [`FP${t.files[1]}`, REC(2), "flac", 900],
@@ -125,7 +132,14 @@ Deno.test("only fingerprints AcoustID lacks are sent, with their recording; a ch
   // Again: the same audio for the same recording is not sent twice.
   const again = enqueueSubmit(t.queue, t.id);
   await t.queue.drain();
-  assertEquals(t.queue.get(again.id)!.result, { eligible: 4, submitted: 0, linked: 1, already: 2, unfingerprinted: 1 });
+  assertEquals(t.queue.get(again.id)!.result, {
+    eligible: 4,
+    submitted: 0,
+    refused: 0,
+    linked: 1,
+    already: 2,
+    unfingerprinted: 1,
+  });
   assertEquals(t.sent.length, 1);
   t.db.close();
 });
@@ -186,4 +200,54 @@ Deno.test("a refused user key fails at once, says why, and records nothing", asy
   assertStringIncludes(done.error!, "user API key");
   assertEquals(submissionsFor(t.db, t.id), []);
   t.db.close();
+});
+
+Deno.test("a fingerprint AcoustID did not take is recorded as failed and may be sent again; lookups are fresh", async () => {
+  const looked: unknown[] = [];
+  // AcoustID takes only the second fingerprint; the lookup must not be served from the cache.
+  const db = await memoryDb();
+  const queue = new JobQueue(db, { logger: nullLogger, retryBaseMs: 1 });
+  const r = release(db);
+  let sent = 0;
+  registerAcoustIdSubmitJobs(queue, {
+    db,
+    queue,
+    acoustid: () =>
+      Promise.resolve({
+        source: {
+          lookup(files, _signal, opts) {
+            looked.push(opts);
+            for (const f of files) {
+              if (f.fileId !== r.files[3]) {
+                setFingerprint(db, f.fileId, { fingerprint: `FP${f.fileId}`, durationSec: 200 });
+              }
+            }
+            return Promise.resolve(new Map());
+          },
+        },
+        client: {
+          submit(items: FingerprintSubmission[]) {
+            sent += items.length;
+            return Promise.resolve(
+              items.map((_, i) => i === 1 ? { id: 7, status: "pending", acoustidId: null } : null),
+            );
+          },
+          submissionStatus: () => Promise.resolve([]),
+        } as unknown as AcoustIdClient,
+      }),
+  });
+  const job = enqueueSubmit(queue, r.id);
+  await queue.drain();
+  assertEquals(looked, [{ fresh: true }]);
+  const res = queue.get(job.id)!.result as { submitted: number; refused: number };
+  assertEquals([res.submitted, res.refused], [1, 2]);
+  const rows = submissionsFor(db, r.id);
+  assertEquals(rows.filter((x) => x.status === "failed").length, 2);
+  assertEquals(rows.find((x) => x.status === "failed")?.error, "AcoustID did not take it");
+  // Again: the two not taken are sent again, the one taken is not.
+  sent = 0;
+  enqueueSubmit(queue, r.id);
+  await queue.drain();
+  assertEquals(sent, 2);
+  db.close();
 });

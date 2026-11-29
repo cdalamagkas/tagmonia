@@ -268,6 +268,8 @@ export interface SubmitResultDto {
   /** Files whose tags carry a MusicBrainz recording ID. */
   eligible: number;
   submitted: number;
+  /** Left out of AcoustID's answer: not taken. */
+  refused: number;
   /** AcoustID already links the fingerprint to that recording. */
   linked: number;
   /** Sent before with the same audio. */

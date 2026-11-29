@@ -42,11 +42,14 @@ const errorSchema = z.object({
 
 export type AcoustIdResult = z.infer<typeof lookupSchema>["results"][number];
 
-/** /v2/submit and /v2/submission_status answers (D81, checked 2026-11-29 on acoustid.org/webservice). */
+/**
+ * /v2/submit and /v2/submission_status answers (D81). The docs' example shows `index` as a number, but the server
+ * (acoustid-server, api/v2) sends the `fingerprint.N` suffix as text, "0"; either is accepted.
+ */
 const submissionsSchema = z.object({
   status: z.literal("ok"),
   submissions: z.array(z.looseObject({
-    index: z.number().int().optional(),
+    index: z.union([z.number().int(), z.string().regex(/^\d+$/).transform(Number)]).optional(),
     id: z.number().int(),
     status: z.string(),
     result: z.looseObject({ id: z.string() }).optional(),
@@ -110,16 +113,18 @@ export async function sha256Hex(s: string): Promise<string> {
 export class AcoustIdClient {
   constructor(private readonly opts: AcoustIdClientOptions) {}
 
+  /** `fresh`: ask AcoustID even when a cached answer exists (the user asked now, or before submitting). */
   async lookup(
     fingerprint: string,
     durationSec: number,
     signal?: AbortSignal,
+    opts: { fresh?: boolean } = {},
   ): Promise<{ value: AcoustIdResult[]; snapshotId: number }> {
     // Identifies the request without the key, and without storing the long fingerprint twice.
     const key = `${LOOKUP_URL}?meta=${META}&duration=${durationSec}&fingerprint-sha256=${await sha256Hex(
       fingerprint,
     )}`;
-    const cached = await this.opts.cache.get(PROVIDER_ID, key, TTL_MS);
+    const cached = opts.fresh ? null : await this.opts.cache.get(PROVIDER_ID, key, TTL_MS);
     if (cached) return { value: parse(cached.body), snapshotId: cached.id };
 
     const form = new URLSearchParams({
@@ -141,9 +146,10 @@ export class AcoustIdClient {
 
   /**
    * Sends fingerprints in one batch, each with its recording (D81). Needs the user key; the answer is a submission
-   * per fingerprint, in the same order, usually "pending" until AcoustID's background import.
+   * per fingerprint, in the same order, usually "pending" until AcoustID's background import, or null for one
+   * AcoustID left out of its answer (it did not take it).
    */
-  async submit(items: FingerprintSubmission[], signal?: AbortSignal): Promise<SubmissionState[]> {
+  async submit(items: FingerprintSubmission[], signal?: AbortSignal): Promise<(SubmissionState | null)[]> {
     if (!this.opts.userKey) throw new AcoustIdKeyError(USER_KEY_MISSING);
     const form = new URLSearchParams({
       client: this.opts.apiKey,
@@ -158,11 +164,15 @@ export class AcoustIdClient {
       if (it.bitrateKbps) form.set(`bitrate.${i}`, String(it.bitrateKbps));
     });
     const out = await this.#post(SUBMIT_URL, form, signal);
-    const byIndex = new Map(out.map((s, i) => [s.index ?? i, s]));
+    // One entry per recording sent: Tagmonia sends one per fingerprint, so the first for an index is the one.
+    const byIndex = new Map<number, (typeof out)[number]>();
+    out.forEach((s, i) => {
+      const at = s.index ?? i;
+      if (!byIndex.has(at)) byIndex.set(at, s);
+    });
     return items.map((_, i) => {
       const s = byIndex.get(i);
-      if (!s) throw new AcoustIdError(`AcoustID did not answer for fingerprint ${i}`);
-      return { id: s.id, status: s.status, acoustidId: s.result?.id ?? null };
+      return s ? { id: s.id, status: s.status, acoustidId: s.result?.id ?? null } : null;
     });
   }
 
@@ -188,7 +198,7 @@ export class AcoustIdClient {
       throw new AcoustIdError("invalid JSON from AcoustID");
     }
     const r = submissionsSchema.safeParse(json);
-    if (!r.success) throw new AcoustIdError("unexpected AcoustID response shape");
+    if (!r.success) throw shapeError(r.error);
     return r.data.submissions;
   }
 }
@@ -219,6 +229,12 @@ function parse(body: string): AcoustIdResult[] {
     throw new AcoustIdError("invalid JSON from AcoustID");
   }
   const r = lookupSchema.safeParse(json);
-  if (!r.success) throw new AcoustIdError("unexpected AcoustID response shape");
+  if (!r.success) throw shapeError(r.error);
   return r.data.results;
+}
+
+/** Names where the answer differs from what was expected (paths only: values could carry anything). */
+function shapeError(e: z.ZodError): AcoustIdError {
+  const at = [...new Set(e.issues.map((i) => i.path.join(".") || "(root)"))].slice(0, 3).join(", ");
+  return new AcoustIdError(`unexpected AcoustID response shape (at ${at})`);
 }

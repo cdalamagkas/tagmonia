@@ -148,7 +148,7 @@ Deno.test("submit: one batch, indexed fields with the recording, the user key in
       bitrateKbps: 900,
     },
   ]);
-  assertEquals(out.map((x) => x.id), [101, 102], "matched by index, not by order");
+  assertEquals(out.map((x) => x?.id), [101, 102], "matched by index, not by order");
   assertEquals([s.seen[0].url, s.seen[0].userKey], [SUBMIT_URL, "user-key-456"]);
   const form = new URLSearchParams(s.seen[0].body);
   assertEquals(
@@ -186,4 +186,16 @@ Deno.test("submit needs the user key; status takes many ids and gives the Acoust
   ]);
   assertEquals(s.seen[0].url, STATUS_URL);
   assertEquals(new URLSearchParams(s.seen[0].body).getAll("id"), ["101", "102"]);
+});
+
+Deno.test("submit: AcoustID's index is a string, and a fingerprint it left out is not accepted (D81)", async () => {
+  // As acoustid-server builds it: `submission["index"] = p["index"]`, the suffix of `fingerprint.N` as text.
+  await using s = await setup([
+    Response.json({ status: "ok", submissions: [{ id: 7, status: "pending", index: "1" }] }),
+  ], "user-key-456");
+  const out = await s.client.submit([
+    { fingerprint: "AQAAone", durationSec: 200, recordingMbid: "11111111-1111-4111-8111-111111111111" },
+    { fingerprint: "AQAAtwo", durationSec: 180, recordingMbid: "22222222-2222-4222-8222-222222222222" },
+  ]);
+  assertEquals(out as unknown, [null, { id: 7, status: "pending", acoustidId: null }]);
 });

@@ -117,6 +117,7 @@ function Submit(
       {r && (
         <p class="tm-muted tm-small-note">
           Last time: {r.submitted} sent
+          {r.refused ? `, ${r.refused} not taken by AcoustID` : ""}
           {r.linked ? `, ${r.linked} already on AcoustID` : ""}
           {r.already ? `, ${r.already} sent before` : ""}
           {r.unfingerprinted ? `, ${r.unfingerprinted} could not be fingerprinted` : ""}.
