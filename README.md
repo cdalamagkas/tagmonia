@@ -7,8 +7,9 @@ from Deezer, iTunes, Discogs and other providers, shows every proposed change wi
 Picard-compatible tags only after you have reviewed them, with a backup and undo for every write. Albums that
 MusicBrainz does not have yet can be tagged from another source and added to MusicBrainz through its release editor.
 
-> **Status: alpha.** Tagmonia works end to end and is heading for its first release. Expect rough edges, and try it in
-> read-only mode or on a copy of your library first. The roadmap is in
+> **Status: alpha.** Tagmonia works end to end; the latest version and its changes are on the
+> [releases page](https://github.com/cdalamagkas/tagmonia/releases). Expect rough edges, and try it in read-only mode
+> or on a copy of your library first. The roadmap is in
 > [docs/ARCHITECTURE.md §16](docs/ARCHITECTURE.md#16-implementation-roadmap).
 
 ## Contents
