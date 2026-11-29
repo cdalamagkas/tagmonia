@@ -20,6 +20,7 @@ import { JobQueue } from "./jobs/queue.ts";
 import { enqueueIdentify, registerIdentifyJob } from "./jobs/identify.ts";
 import { enqueuePropose, registerProposeJob } from "./jobs/propose.ts";
 import { registerWriteJobs } from "./jobs/write.ts";
+import { registerFingerprintJob } from "./jobs/fingerprint.ts";
 import { enqueueInboxScan, registerScanJob } from "./jobs/scan.ts";
 import { InboxWatcher } from "./inbox/watch.ts";
 import { createLogger } from "./log.ts";
@@ -208,6 +209,7 @@ async function main() {
       }).catch((e) => logger.error("cannot queue the Jellyfin refresh", { error: (e as Error).message }));
     },
   });
+  registerFingerprintJob(queue, { db, queue, fingerprints });
   registerIdentifyJob(queue, {
     db,
     fingerprints,

@@ -653,6 +653,26 @@ export function autoPropose(db: Db, queue: JobQueue, candidateId: number, releas
   return enqueuePropose(queue, candidateId, releaseMbid, "auto");
 }
 
+/**
+ * Builds the release's latest proposal again from the same source (its MusicBrainz release, or the provider link it
+ * came from), so what changed since shows: an evidence link, or AcoustID IDs found by fingerprinting (D80). Null when
+ * there is no proposal, one is already being built, or it came from search terms alone.
+ */
+export function rebuildProposal(db: Db, queue: JobQueue, candidateId: number): Job | null {
+  const p = latestProposal(db, candidateId);
+  if (!p || queue.live(proposeDedupeKey(candidateId))) return null;
+  if (p.releaseMbid) {
+    return enqueuePropose(
+      queue,
+      candidateId,
+      p.releaseMbid,
+      p.chosenBy,
+      p.mbServer === "https://test.musicbrainz.org" ? p.mbServer : undefined,
+    );
+  }
+  return p.sourceUrl ? enqueueProviderPropose(queue, candidateId, p.sourceUrl) : null;
+}
+
 /** The release's search terms as its tags (D63). */
 export function enqueueSearchTermsPropose(queue: JobQueue, candidateId: number): Job {
   return queue.enqueue(PROPOSE_JOB, { candidateId, fromSearchTerms: true, chosenBy: "user" }, {

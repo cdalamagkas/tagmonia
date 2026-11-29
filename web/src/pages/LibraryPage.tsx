@@ -4,7 +4,7 @@
  * returns to it.
  */
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
-import type { BulkResponse, LibrarySummary, ReleaseList, ReleaseSummary } from "../../../shared/types.ts";
+import type { BulkRequest, BulkResponse, LibrarySummary, ReleaseList, ReleaseSummary } from "../../../shared/types.ts";
 import { api } from "../api.ts";
 import { folderLabel } from "../format.ts";
 import { inboxScanActive, MusicServerStatus, scanActive, ScanStatus } from "../components/ScanStatus.tsx";
@@ -34,7 +34,7 @@ export function LibraryPage() {
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [allInView, setAllInView] = useState(false);
   const [confirmWrite, setConfirmWrite] = useState(false);
-  const [bulkResult, setBulkResult] = useState<{ action: "identify" | "write"; res: BulkResponse } | null>(null);
+  const [bulkResult, setBulkResult] = useState<{ action: BulkRequest["action"]; res: BulkResponse } | null>(null);
   const [bulkBusy, setBulkBusy] = useState(false);
 
   const load = useCallback(async (v: LibraryView, offset: number) => {
@@ -94,7 +94,7 @@ export function LibraryPage() {
   const lastInboxScan = useRef<number | null | undefined>(undefined);
   useEffect(() => {
     const active = scanActive(summary) || inboxScanActive(summary) ||
-      !!(summary && summary.jobs.identify + summary.jobs.write > 0);
+      !!(summary && summary.jobs.identify + summary.jobs.write + summary.jobs.fingerprint > 0);
     const inboxScan = summary?.inbox?.lastScan?.finishedAt ?? null;
     const inboxChanged = lastInboxScan.current !== undefined && inboxScan !== lastInboxScan.current;
     if (summary) lastInboxScan.current = inboxScan;
@@ -122,7 +122,7 @@ export function LibraryPage() {
     await refreshSummary();
   };
 
-  const runBulk = async (action: "identify" | "write") => {
+  const runBulk = async (action: BulkRequest["action"]) => {
     setBulkBusy(true);
     setConfirmWrite(false);
     try {
@@ -187,11 +187,14 @@ export function LibraryPage() {
             </p>
           )}
           {summary && <MusicServerStatus summary={summary} />}
-          {jobs && jobs.identify + jobs.write > 0 && (
+          {jobs && jobs.identify + jobs.write + jobs.fingerprint > 0 && (
             <p class="tm-muted tm-small-note" role="status">
               {[
                 jobs.identify ? `Identifying ${jobs.identify} release${jobs.identify === 1 ? "" : "s"}…` : "",
                 jobs.write ? `Writing ${jobs.write} release${jobs.write === 1 ? "" : "s"}…` : "",
+                jobs.fingerprint
+                  ? `Fingerprinting ${jobs.fingerprint} release${jobs.fingerprint === 1 ? "" : "s"}…`
+                  : "",
               ].filter(Boolean).join(" · ")}
             </p>
           )}
@@ -273,7 +276,9 @@ export function LibraryPage() {
             <div class="tm-bulk-result" role="status">
               <p>
                 {bulkResult.res.queued
-                  ? `${bulkResult.action === "write" ? "Writing" : "Identifying"} ${bulkResult.res.queued} release${
+                  ? `${
+                    ({ write: "Writing", identify: "Identifying", fingerprint: "Fingerprinting" })[bulkResult.action]
+                  } ${bulkResult.res.queued} release${
                     bulkResult.res.queued === 1 ? "" : "s"
                   }; each shows its progress and History on its page.`
                   : "Nothing was queued."}{" "}
@@ -311,6 +316,15 @@ export function LibraryPage() {
                 onClick={() => runBulk("identify")}
               >
                 Identify again
+              </button>
+              <button
+                type="button"
+                class="tm-button tm-secondary tm-small"
+                disabled={bulkBusy}
+                title="Fingerprint the files and look them up on AcoustID; the IDs found are proposed as tags"
+                onClick={() => runBulk("fingerprint")}
+              >
+                Fingerprint
               </button>
               <button
                 type="button"

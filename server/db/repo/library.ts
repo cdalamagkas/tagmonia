@@ -496,6 +496,20 @@ export function setAcoustidId(db: Db, fileId: number, acoustidId: string | null)
   db.prepare("UPDATE library_file SET acoustid_id = ? WHERE id = ?").run(acoustidId, fileId);
 }
 
+/** Whether each file has a fingerprint, and the AcoustID ID found for it (D80). */
+export function fingerprintStates(
+  db: Db,
+  fileIds: number[],
+): Map<number, { fingerprinted: boolean; acoustidId: string | null }> {
+  const out = new Map<number, { fingerprinted: boolean; acoustidId: string | null }>();
+  const get = db.prepare("SELECT fingerprint IS NOT NULL AS fp, acoustid_id FROM library_file WHERE id = ?");
+  for (const id of fileIds) {
+    const r = get.get(id) as { fp: number; acoustid_id: string | null } | undefined;
+    if (r) out.set(id, { fingerprinted: r.fp === 1, acoustidId: r.acoustid_id });
+  }
+  return out;
+}
+
 /** The AcoustID IDs fingerprinting found for these files (cleared when a file changes); files without one are left out. */
 export function acoustidIds(db: Db, fileIds: number[]): Map<number, string> {
   const out = new Map<number, string>();

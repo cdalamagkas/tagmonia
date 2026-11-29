@@ -115,6 +115,7 @@ export function createApp(ctx: AppContext): Hono<AuthEnv> {
           ? { name: "jellyfin", library: (await ctx.creds.get("jellyfin")).library ?? null }
           : null,
       thresholds: () => ({ auto: ctx.settings.identify.autoThreshold, review: ctx.settings.identify.reviewThreshold }),
+      fingerprints: () => ctx.creds.configured("acoustid"),
       naming: () => namingOf(ctx.settings),
       musicDir: config.musicDir,
       inbox: !!config.inboxDir,

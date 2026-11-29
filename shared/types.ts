@@ -122,12 +122,12 @@ export interface LibrarySummary {
    */
   inbox: { releases: number; lastScan: ScanJobDto | null } | null;
   /** Identifications and writes queued or running (bulk actions, D75): the page polls while any remain. */
-  jobs: { identify: number; write: number };
+  jobs: { identify: number; write: number; fingerprint: number };
 }
 
 /** POST /api/library/bulk (D75): releases by id, or every release a view shows. */
 export interface BulkRequest {
-  action: "identify" | "write";
+  action: "identify" | "write" | "fingerprint";
   ids?: number[];
   view?: {
     root: "library" | "inbox";
@@ -248,11 +248,31 @@ export interface LibraryFileDto {
   pictures: PictureInfo[];
   readError: string | null;
   scannedAt: number;
+  /** Its audio has been fingerprinted (cleared when the file changes, a tag write included). */
+  fingerprinted: boolean;
+  /** The AcoustID ID its fingerprint was found under, when looked up and known (D78); see also tags.acoustid_id. */
+  acoustidId: string | null;
+}
+
+/** The fingerprint job's answer (D80). */
+export interface FingerprintResultDto {
+  files: number;
+  /** Files AcoustID knows. */
+  matched: number;
+  /** The proposal is being built again, to propose the IDs. */
+  rebuilding: boolean;
 }
 
 export interface ReleaseDetail {
   release: ReleaseSummary;
   files: LibraryFileDto[];
+  /** Fingerprinting on demand (D80). */
+  fingerprint: {
+    /** An AcoustID key is set. */
+    available: boolean;
+    /** The release's latest fingerprint job, running or finished. */
+    job: JobDto<unknown, FingerprintResultDto> | null;
+  };
 }
 
 // ---- identification (§8, Phase 2)

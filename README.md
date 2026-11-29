@@ -48,7 +48,7 @@ MusicBrainz does not have yet can be tagged from another source and added to Mus
 **Review**
 
 - Proposes tags the way Picard writes them, including classical credits (composer, conductor, performers, work and
-  movement), MusicBrainz genres, and each file's AcoustID ID when its fingerprint was looked up.
+  movement), MusicBrainz genres, and each file's AcoustID ID. Fingerprint any release on demand (Files tab, or many at once from the library) to look its files up on AcoustID.
 - For every field: what the files hold now, what is proposed, and where it comes from. Accept, keep, edit, or lock a
   field so it never changes on this album, this track or any album.
 - Fills what MusicBrainz lacks from the same release on Deezer, iTunes and Discogs, and on Tidal and Spotify if you set
@@ -75,7 +75,7 @@ MusicBrainz does not have yet can be tagged from another source and added to Mus
 **Library**
 
 - A folder tree beside the release list, with a status filter (changes ready, needs a choice, not identified, no
-  match, complete), sorting, and bulk actions: identify again, or write every release whose changes are ready.
+  match, complete), sorting, and bulk actions: identify again, fingerprint, or write every release whose changes are ready.
 - An inbox for new music: albums copied there are picked up by themselves, prepared, and move into the library when
   you write them.
 - Tells Jellyfin to re-read exactly the albums it changed.

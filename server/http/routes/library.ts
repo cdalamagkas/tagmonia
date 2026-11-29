@@ -17,6 +17,7 @@ import type {
 } from "../../../shared/types.ts";
 import type { Db } from "../../db/db.ts";
 import {
+  fingerprintStates,
   folderTree,
   getRelease,
   librarySummary,
@@ -46,8 +47,10 @@ import {
   enqueueSearchTermsPropose,
   enqueueYouTubePropose,
   proposeDedupeKey,
+  rebuildProposal,
 } from "../../jobs/propose.ts";
 import { getSearchTerms, searchTermsSchema, setSearchTerms } from "../../db/repo/search_terms.ts";
+import { enqueueFingerprint, fingerprintDedupeKey, NO_ACOUSTID_KEY } from "../../jobs/fingerprint.ts";
 import { mbidSchema } from "../../providers/musicbrainz/schema.ts";
 import { getEvidenceLink, removeEvidenceLink, setEvidenceLink } from "../../db/repo/evidence.ts";
 import { canonicalUrl, isYouTubeHost, parseYouTubeUrl } from "../../providers/youtube.ts";
@@ -76,8 +79,10 @@ export function toJobDto<P, R>(j: Job): JobDto<P, R> {
   };
 }
 
-function toFileDto(f: StoredFile): LibraryFileDto {
+function toFileDto(f: StoredFile, fp?: { fingerprinted: boolean; acoustidId: string | null }): LibraryFileDto {
   return {
+    fingerprinted: fp?.fingerprinted ?? false,
+    acoustidId: fp?.acoustidId ?? null,
     id: f.id,
     path: f.path,
     format: f.format,
@@ -179,7 +184,7 @@ const listQuery = z.object({
 export const MAX_BULK = 500;
 
 const bulkBody = z.object({
-  action: z.enum(["identify", "write"]),
+  action: z.enum(["identify", "write", "fingerprint"]),
   ids: z.array(z.number().int().positive()).min(1).max(MAX_BULK).optional(),
   view: z.object({
     root: z.enum(["inbox", "library"]),
@@ -198,13 +203,14 @@ const BULK_STATE_REASON: Record<string, string> = {
 };
 
 /** Queued or running identifications and writes, for the library's progress line (D75). */
-function liveJobs(db: Db): { identify: number; write: number } {
+function liveJobs(db: Db): LibrarySummary["jobs"] {
   const rows = db.prepare(
-    `SELECT kind, count(*) AS n FROM job WHERE state IN ('queued', 'running') AND kind IN ('identify', 'write')
+    `SELECT kind, count(*) AS n FROM job WHERE state IN ('queued', 'running')
+       AND kind IN ('identify', 'write', 'fingerprint')
      GROUP BY kind`,
   ).all() as { kind: string; n: number }[];
   const n = (k: string) => rows.find((r) => r.kind === k)?.n ?? 0;
-  return { identify: n("identify"), write: n("write") };
+  return { identify: n("identify"), write: n("write"), fingerprint: n("fingerprint") };
 }
 
 /** A release's name for a message: its album, a single's title, or its folder. */
@@ -274,6 +280,8 @@ export interface LibraryRouteDeps {
   naming?: () => { template: string; renameLibrary: boolean };
   /** The library folder, for choosing a destination (D59); without it no folders are listed. */
   musicDir?: string;
+  /** Whether an AcoustID key is set now, for fingerprinting on demand (D80). */
+  fingerprints?: () => Promise<boolean>;
   /** Provider links a proposal can start from (§10.4, D51); null = MusicBrainz releases only. */
   sources?: {
     providerFor(url: URL): string | undefined;
@@ -312,6 +320,12 @@ function failedAfter(job: Job | undefined, since: number | null): string | null 
 
 export function libraryRoutes(deps: LibraryRouteDeps) {
   const { db, queue } = deps;
+  const fingerprintBlocker = (id: number): string | null =>
+    !db.prepare("SELECT 1 FROM candidate WHERE id = ?").get(id)
+      ? "not found"
+      : queue.live(fingerprintDedupeKey(id))
+      ? "already being fingerprinted"
+      : null;
   const identifyBlocker = (id: number): string | null =>
     db.prepare("SELECT 1 FROM candidate WHERE id = ?").get(id) ? null : "not found";
   /** Why a release's changes cannot be written in bulk now; null when they can. */
@@ -335,20 +349,7 @@ export function libraryRoutes(deps: LibraryRouteDeps) {
     return e ? { provider: e.provider, url: e.url } : null;
   };
   /** Builds the release's latest proposal again from the same source, so a changed evidence link shows. */
-  const rebuild = (id: number): Job | null => {
-    const p = latestProposal(db, id);
-    if (!p || queue.live(proposeDedupeKey(id))) return null;
-    if (p.releaseMbid) {
-      return enqueuePropose(
-        queue,
-        id,
-        p.releaseMbid,
-        p.chosenBy,
-        p.mbServer === "https://test.musicbrainz.org" ? p.mbServer : undefined,
-      );
-    }
-    return p.sourceUrl ? enqueueProviderPropose(queue, id, p.sourceUrl) : null;
-  };
+  const rebuild = (id: number): Job | null => rebuildProposal(db, queue, id);
   return new Hono<AuthEnv>()
     .get("/summary", async (c) => {
       const scan = queue.latest(SCAN_JOB);
@@ -387,6 +388,9 @@ export function libraryRoutes(deps: LibraryRouteDeps) {
       if (action === "write" && deps.readOnly) {
         return c.json({ error: "Tagmonia is in read-only mode: nothing is written" }, 403);
       }
+      if (action === "fingerprint" && !(deps.fingerprints && await deps.fingerprints())) {
+        return c.json({ error: NO_ACOUSTID_KEY }, 409);
+      }
       refreshSummaries(db, deps.naming?.());
       const ids = given ?? releaseIds(
         db,
@@ -399,12 +403,17 @@ export function libraryRoutes(deps: LibraryRouteDeps) {
       const skipped: BulkResponse["skipped"] = [];
       let queued = 0;
       for (const id of ids) {
-        const reason = action === "identify" ? identifyBlocker(id) : writeReady(id);
+        const reason = action === "identify"
+          ? identifyBlocker(id)
+          : action === "fingerprint"
+          ? fingerprintBlocker(id)
+          : writeReady(id);
         if (reason) {
           skipped.push({ id, name: releaseName(db, id), reason });
           continue;
         }
         if (action === "identify") enqueueIdentify(queue, [id]);
+        else if (action === "fingerprint") enqueueFingerprint(queue, id);
         else {
           const p = latestProposal(db, id)!;
           setProposalState(db, p.id, "approved", Date.now());
@@ -445,11 +454,20 @@ export function libraryRoutes(deps: LibraryRouteDeps) {
       const body: CurrentCoverDto | null = info;
       return c.json({ cover: body });
     })
-    .get("/releases/:id{[0-9]+}", (c) => {
+    .get("/releases/:id{[0-9]+}", async (c) => {
       const r = getRelease(db, Number(c.req.param("id")));
       if (!r) return c.json({ error: "not found" }, 404);
       const changes = releaseChanges(db, deps.naming?.(), [r.release.id]).get(r.release.id) ?? null;
-      const body: ReleaseDetail = { release: { ...r.release, changes }, files: r.files.map(toFileDto) };
+      const fps = fingerprintStates(db, r.files.map((f) => f.id));
+      const job = queue.lastWithKey(fingerprintDedupeKey(r.release.id));
+      const body: ReleaseDetail = {
+        release: { ...r.release, changes },
+        files: r.files.map((f) => toFileDto(f, fps.get(f.id))),
+        fingerprint: {
+          available: deps.fingerprints ? await deps.fingerprints() : false,
+          job: job ? (toJobDto(job) as ReleaseDetail["fingerprint"]["job"]) : null,
+        },
+      };
       return c.json(body);
     })
     .get("/releases/:id{[0-9]+}/identification", (c) => {
@@ -493,6 +511,13 @@ export function libraryRoutes(deps: LibraryRouteDeps) {
       return c.json(toJobDto(enqueueIdentify(queue, [id])[0]), 202);
     })
     // Identification only reads stored tags and calls MusicBrainz, so read-only mode allows it.
+    // Fingerprint now (D80): every file fingerprinted and looked up on AcoustID, then the proposal built again.
+    .post("/releases/:id{[0-9]+}/fingerprint", async (c) => {
+      const id = Number(c.req.param("id"));
+      if (!identificationState(db, id)) return c.json({ error: "not found" }, 404);
+      if (!(deps.fingerprints && await deps.fingerprints())) return c.json({ error: NO_ACOUSTID_KEY }, 409);
+      return c.json(toJobDto(enqueueFingerprint(queue, id)), 202);
+    })
     .post("/releases/:id{[0-9]+}/identify", async (c) => {
       const id = Number(c.req.param("id"));
       if (!identificationState(db, id)) return c.json({ error: "not found" }, 404);
