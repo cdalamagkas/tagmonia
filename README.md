@@ -80,6 +80,7 @@ MusicBrainz does not have yet can be tagged from another source and added to Mus
 - An inbox for new music: albums copied there are picked up by themselves, prepared, and move into the library when
   you write them.
 - Tells Jellyfin to re-read exactly the albums it changed.
+- Light and dark themes: follows your system, or choose one in Settings → Account.
 
 ## How it works
 

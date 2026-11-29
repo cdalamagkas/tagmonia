@@ -545,3 +545,13 @@ Deno.test("history: the album's changes once, the rest per track, and a line say
   assertEquals(batchSummary({ ...b, kind: "undo" } as never), "Put back date, title · cover");
   assertEquals(batchSummary({ ...b, files: [] } as never), "nothing changed");
 });
+
+Deno.test("appearance: a stored light or dark, else the system's (D84)", async () => {
+  const { appearanceOf } = await import("../../web/src/theme.ts");
+  assertEquals([appearanceOf("light"), appearanceOf("dark"), appearanceOf(null), appearanceOf("blue")], [
+    "light",
+    "dark",
+    "system",
+    "system",
+  ]);
+});

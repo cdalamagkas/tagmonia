@@ -1,14 +1,44 @@
-/* Tagmonia design tokens */
+/* Tagmonia design tokens. Brand colours first, then the roles the stylesheet uses (D84). */
 :root {
-  --tm-navy: #12233D; /* Score navy: primary, text, icon background */
-  --tm-navy-2: #1C3357; /* Raised navy: inputs and panels on navy */
-  --tm-orange: #E8743B; /* Resolve orange: accent, the resolved note, primary action */
-  --tm-orange-text: #B4501A; /* Orange as text on light (hovered links): 5.1:1 on paper, 4.8:1 on mist */
-  --tm-slate: #4A5A70; /* Secondary text on light */
-  --tm-mist: #F5F7FA; /* App background */
-  --tm-rule: #DDE3EA; /* Dividers and borders */
-  --tm-paper: #FFFFFF; /* Cards */
+  color-scheme: light;
+
+  /* Brand */
+  --tm-navy: #12233D; /* Score navy: the header, primary buttons, text on light */
+  --tm-navy-2: #1C3357; /* Raised navy: hover on navy */
+  --tm-orange: #E8743B; /* Resolve orange: accent, the resolved note */
   --tm-on-navy-muted: #B8C4D6; /* Secondary text on navy */
+
+  /* Roles */
+  --tm-ink: var(--tm-navy); /* Text, and borders that follow it */
+  --tm-slate: #4A5A70; /* Secondary text */
+  --tm-mist: #F5F7FA; /* App background, and raised areas on cards */
+  --tm-paper: #FFFFFF; /* Cards */
+  --tm-rule: #DDE3EA; /* Dividers and borders */
+  --tm-field: #FFFFFF; /* Inputs */
+  --tm-orange-text: #B4501A; /* Orange as text (hovered links): 5.1:1 on paper, 4.8:1 on mist */
+  --tm-orange-tint: #FFF7F1; /* The best candidate's row */
+  --tm-header: var(--tm-navy);
+  --tm-header-raised: var(--tm-navy-2);
+  --tm-header-border: transparent; /* Dark: a line, as the header is close to the page */
+  --tm-button: var(--tm-navy); /* Primary buttons and selected segments */
+  --tm-button-hover: var(--tm-navy-2);
+  --tm-on-button: #FFFFFF;
+  --tm-shadow: 18 35 61; /* rgb() channels */
+
+  /* Status: text, border, background */
+  --tm-error: #B42318;
+  --tm-error-border: #F3C3BD;
+  --tm-error-bg: #FDF1EF;
+  --tm-error-tint: #FDF6F4; /* A row with values to choose */
+  --tm-warn: #8A4B00;
+  --tm-warn-border: #F5D9A8;
+  --tm-warn-bg: #FFF7E8;
+  --tm-ok: #1A6B3C;
+  --tm-ok-border: #B9E2C8;
+  --tm-ok-bg: #EFFAF3;
+  --tm-info: #1D4F91;
+  --tm-info-border: #BCD3F2;
+  --tm-info-bg: #EFF5FD;
 
   --tm-font: "Space Grotesk", system-ui, -apple-system, "Segoe UI", sans-serif;
   --tm-weight-name: 700; /* names, headings, "tag" in the wordmark */
@@ -16,4 +46,74 @@
   --tm-weight-value: 400; /* values, body, "monia" in the wordmark */
   --tm-radius: 8px;
   --tm-radius-card: 12px;
+}
+
+/*
+ * Dark (D84): the system's choice unless Settings → Account → Appearance says Light or Dark, which sets
+ * data-theme on <html> (public/theme.js, before the first paint). The header stays navy; primary buttons turn
+ * light so they stand out on dark cards. Text contrasts are at least 4.5:1 on the cards.
+ */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --tm-ink: #E6ECF5;
+    --tm-slate: #A3B2C7;
+    --tm-mist: #0C1524;
+    --tm-paper: #15223A;
+    --tm-rule: #2B3B57;
+    --tm-field: #0F1A2D;
+    --tm-orange-text: #F29A66;
+    --tm-orange-tint: #2E2219;
+    --tm-header: #0A1220;
+    --tm-header-raised: #1C3357;
+    --tm-header-border: #1E2C45;
+    --tm-button: #E6ECF5;
+    --tm-button-hover: #C9D4E3;
+    --tm-on-button: #12233D;
+    --tm-shadow: 0 0 0;
+    --tm-error: #F4978E;
+    --tm-error-border: #6B2A25;
+    --tm-error-bg: #2E1716;
+    --tm-error-tint: #261A1F;
+    --tm-warn: #F2C27A;
+    --tm-warn-border: #5E4318;
+    --tm-warn-bg: #2A2114;
+    --tm-ok: #7FD3A0;
+    --tm-ok-border: #23573A;
+    --tm-ok-bg: #12291D;
+    --tm-info: #93B8EE;
+    --tm-info-border: #2C4A78;
+    --tm-info-bg: #142540;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --tm-ink: #E6ECF5;
+  --tm-slate: #A3B2C7;
+  --tm-mist: #0C1524;
+  --tm-paper: #15223A;
+  --tm-rule: #2B3B57;
+  --tm-field: #0F1A2D;
+  --tm-orange-text: #F29A66;
+  --tm-orange-tint: #2E2219;
+  --tm-header: #0A1220;
+  --tm-header-raised: #1C3357;
+  --tm-header-border: #1E2C45;
+  --tm-button: #E6ECF5;
+  --tm-button-hover: #C9D4E3;
+  --tm-on-button: #12233D;
+  --tm-shadow: 0 0 0;
+  --tm-error: #F4978E;
+  --tm-error-border: #6B2A25;
+  --tm-error-bg: #2E1716;
+  --tm-error-tint: #261A1F;
+  --tm-warn: #F2C27A;
+  --tm-warn-border: #5E4318;
+  --tm-warn-bg: #2A2114;
+  --tm-ok: #7FD3A0;
+  --tm-ok-border: #23573A;
+  --tm-ok-bg: #12291D;
+  --tm-info: #93B8EE;
+  --tm-info-border: #2C4A78;
+  --tm-info-bg: #142540;
 }
