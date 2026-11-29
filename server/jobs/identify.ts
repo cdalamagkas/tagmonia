@@ -24,6 +24,8 @@ const payloadSchema = z.object({
   candidateId: z.number().int().positive(),
   /** §8 order 5: a release the user chose. */
   releaseMbid: mbidSchema.optional(),
+  /** "Find by AcoustID fingerprint" (D83): AcoustID always included, asked afresh. */
+  byFingerprint: z.boolean().optional(),
 });
 
 export interface IdentifyJobDeps {
@@ -103,7 +105,7 @@ export function registerIdentifyJob(queue: JobQueue, deps: IdentifyJobDeps): voi
   queue.register(IDENTIFY_JOB, async ({ job, signal }): Promise<IdentifyJobResult | null> => {
     const parsed = payloadSchema.safeParse(job.payload);
     if (!parsed.success) throw new PermanentJobError("invalid identify payload");
-    const { candidateId, releaseMbid } = parsed.data;
+    const { candidateId, releaseMbid, byFingerprint } = parsed.data;
     const found = getRelease(deps.db, candidateId);
     // Deleted by a rescan since it was queued: nothing to do.
     if (!found) return null;
@@ -122,7 +124,7 @@ export function registerIdentifyJob(queue: JobQueue, deps: IdentifyJobDeps): voi
         deps.config(),
         signal,
         fp ?? undefined,
-        { manualMbid: releaseMbid },
+        { manualMbid: releaseMbid, byFingerprint },
       );
       if (result.fingerprintError) deps.logger.warn("fingerprinting skipped", { error: result.fingerprintError });
       saveIdentifyResult(deps.db, candidateId, contentHash, result, now());
@@ -148,9 +150,18 @@ export function identifyDedupeKey(candidateId: number): string {
 }
 
 /** Returns the jobs, which are the already-live ones for candidates that are queued or running. */
-export function enqueueIdentify(queue: JobQueue, candidateIds: number[], releaseMbid?: string): Job[] {
+export function enqueueIdentify(
+  queue: JobQueue,
+  candidateIds: number[],
+  releaseMbid?: string,
+  opts: { byFingerprint?: boolean } = {},
+): Job[] {
   return candidateIds.map((id) =>
-    queue.enqueue(IDENTIFY_JOB, { candidateId: id, ...(releaseMbid ? { releaseMbid } : {}) }, {
+    queue.enqueue(IDENTIFY_JOB, {
+      candidateId: id,
+      ...(releaseMbid ? { releaseMbid } : {}),
+      ...(opts.byFingerprint ? { byFingerprint: true } : {}),
+    }, {
       dedupeKey: identifyDedupeKey(id),
       maxAttempts: 3,
     })

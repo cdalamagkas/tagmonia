@@ -123,7 +123,7 @@ export async function identify(
   /** Absent when no AcoustID key is configured: order 4 is skipped. */
   fingerprints?: FingerprintSource,
   /** §8 order 5: the user named a release; it is scored and the automatic search is skipped. */
-  opts: { manualMbid?: string } = {},
+  opts: { manualMbid?: string; byFingerprint?: boolean } = {},
 ): Promise<IdentifyResult> {
   let ev = evidence;
   const best = new Map<string, IdentifiedRelease>();
@@ -256,40 +256,49 @@ export async function identify(
     if (settled()) return;
 
     // 4. Fingerprints: when tags and text search are weak or missing.
-    if (fingerprints && ev.files.length) {
-      result.methodsTried.push("fingerprint");
-      let matches;
-      try {
-        matches = await fingerprints.lookup(ev.files, signal);
-      } catch (e) {
-        // A rejected key affects every candidate; report it and keep the other methods' results.
-        if (!(e instanceof AcoustIdKeyError)) throw e;
-        result.fingerprintError = e.message;
-        settled();
-        return;
-      }
-      ev = {
-        ...ev,
-        files: ev.files.map((f) => ({ ...f, acoustidRecordingIds: matches.get(f.fileId)?.recordingIds ?? [] })),
-      };
-      // Earlier candidates now have fingerprint evidence too: score them again.
-      for (const [id, prev] of best) {
-        const v = views.get(id)!;
-        const rescored = scoreRelease(ev, v.view, cfg.scoring);
-        best.set(id, { ...rescored, pinned: prev.pinned, method: prev.method, snapshotId: v.snapshotId });
-      }
-      // Releases containing the most fingerprinted files first.
-      const votes = new Map<string, number>();
-      for (const m of matches.values()) for (const r of m.releaseIds) votes.set(r, (votes.get(r) ?? 0) + 1);
-      const order = [...votes]
-        .filter(([id]) => !looked.has(id))
-        .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-        .slice(0, cfg.maxLookupsPerSearch);
-      for (const [id] of order) await lookupAndScore(id, "fingerprint");
+    if (fingerprints && ev.files.length) await fingerprintStep(fingerprints);
+  }
+
+  /** §8 order 4: AcoustID's recordings for the files, as evidence and to find releases containing them. */
+  async function fingerprintStep(source: FingerprintSource): Promise<void> {
+    result.methodsTried.push("fingerprint");
+    let matches;
+    try {
+      // "Find by AcoustID fingerprint" asks AcoustID now rather than from the cache (D83).
+      matches = await source.lookup(ev.files, signal, { fresh: !!opts.byFingerprint });
+    } catch (e) {
+      // A rejected key affects every candidate; report it and keep the other methods' results.
+      if (!(e instanceof AcoustIdKeyError)) throw e;
+      result.fingerprintError = e.message;
+      settled();
+      return;
     }
+    ev = {
+      ...ev,
+      files: ev.files.map((f) => ({ ...f, acoustidRecordingIds: matches.get(f.fileId)?.recordingIds ?? [] })),
+    };
+    // Earlier candidates now have fingerprint evidence too: score them again.
+    for (const [id, prev] of best) {
+      const v = views.get(id)!;
+      const rescored = scoreRelease(ev, v.view, cfg.scoring);
+      best.set(id, { ...rescored, pinned: prev.pinned, method: prev.method, snapshotId: v.snapshotId });
+    }
+    // Releases containing the most fingerprinted files first.
+    const votes = new Map<string, number>();
+    for (const m of matches.values()) for (const r of m.releaseIds) votes.set(r, (votes.get(r) ?? 0) + 1);
+    const order = [...votes]
+      .filter(([id]) => !looked.has(id))
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .slice(0, cfg.maxLookupsPerSearch);
+    for (const [id] of order) await lookupAndScore(id, "fingerprint");
   }
 
   await run();
+  // "Find by AcoustID fingerprint" (D83): AcoustID even when an earlier method settled it, so its releases join the candidates.
+  if (opts.byFingerprint && fingerprints && ev.files.length && !result.methodsTried.includes("fingerprint")) {
+    await fingerprintStep(fingerprints);
+    settled();
+  }
   // The edition picker needs the release group's other releases, not only the ones search happened
   // to return; and a confident match must not hide an edition it never examined (D38).
   const top = result.ranked[0];

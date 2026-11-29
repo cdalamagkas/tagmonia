@@ -524,8 +524,21 @@ function nothingYet(d: IdentificationDto, busy: boolean): string {
 }
 
 export function Identification(
-  { releaseId, data, proposal, evidence, proposeError, files, onReload, onChoose, onChooseProvider }: {
+  {
+    releaseId,
+    data,
+    proposal,
+    evidence,
+    proposeError,
+    files,
+    fingerprintAvailable,
+    onReload,
+    onChoose,
+    onChooseProvider,
+  }: {
     releaseId: number;
+    /** An AcoustID key is set, so "Find by AcoustID fingerprint" can run (D83). */
+    fingerprintAvailable: boolean;
     /** Loaded and kept live by the release page (D53). */
     data: IdentificationDto;
     proposal: ProposalDto | null;
@@ -606,6 +619,19 @@ export function Identification(
                 </>
               )}
             </p>
+          </div>
+          <div class="tm-actions">
+            <button
+              type="button"
+              class="tm-button tm-secondary tm-small"
+              disabled={busy || !fingerprintAvailable}
+              title={fingerprintAvailable
+                ? "Identify again with each track's fingerprint looked up on AcoustID: the releases its recordings are on join the candidates"
+                : "Add an AcoustID key under Settings → Providers to find releases by fingerprint"}
+              onClick={() => run(() => api.identify(releaseId, { byFingerprint: true }))}
+            >
+              Find by AcoustID fingerprint
+            </button>
           </div>
         </div>
 
