@@ -112,6 +112,8 @@ export const api = {
   tree: (root: "library" | "inbox", path: string) =>
     request<FolderTreeDto>("GET", `/api/library/tree?${new URLSearchParams({ root, path })}`),
   release: (id: number) => request<ReleaseDetail>("GET", `/api/library/releases/${id}`),
+  /** Fingerprint the release's files and look them up on AcoustID now (D80). */
+  fingerprint: (id: number) => request<JobDto>("POST", `/api/library/releases/${id}/fingerprint`),
   scan: () => request<ScanJobDto>("POST", "/api/library/scan"),
   identification: (id: number) => request<IdentificationDto>("GET", `/api/library/releases/${id}/identification`),
   proposal: (id: number) => request<ProposalResponse>("GET", `/api/library/releases/${id}/proposal`),

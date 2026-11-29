@@ -11,6 +11,7 @@ import { bytes, duration, folderLabel, METHOD_LABELS, RELEASE_FIELDS, tagValue }
 import { onLinkClick } from "../router.ts";
 import { Identification } from "../components/Identification.tsx";
 import { Location, Review } from "../components/Review.tsx";
+import { AcoustIdCell, Fingerprints } from "../components/Fingerprints.tsx";
 import { ChangesBadge } from "../components/ChangesBadge.tsx";
 import { History } from "../components/History.tsx";
 import { CoverImage } from "../components/CoverImage.tsx";
@@ -122,6 +123,7 @@ function FilesTab({ files }: { files: LibraryFileDto[] }) {
               <th>Artist</th>
               <th class="tm-num">Length</th>
               <th>Format</th>
+              <th>AcoustID</th>
             </tr>
           </thead>
           <tbody>
@@ -145,10 +147,13 @@ function FilesTab({ files }: { files: LibraryFileDto[] }) {
                   <td>{f.tags.artist ?? ""}</td>
                   <td class="tm-num">{duration(f.durationMs)}</td>
                   <td>{f.format ?? "–"}</td>
+                  <td onClick={(e) => e.stopPropagation()}>
+                    <AcoustIdCell file={f} />
+                  </td>
                 </tr>
                 {open === f.id && (
                   <tr key={`${f.id}-detail`} class="tm-detail-row">
-                    <td colSpan={5}>
+                    <td colSpan={6}>
                       {f.readError && <p class="tm-error">{f.readError}</p>}
                       <FileTags file={f} />
                     </td>
@@ -464,6 +469,12 @@ export function ReleasePage({ id }: { id: number }) {
               destination={data.proposal.destination}
               live={live}
               onReload={reload}
+            />
+            <Fingerprints
+              fingerprint={data.detail.fingerprint}
+              files={files}
+              busy={busy}
+              onFingerprint={() => act(() => api.fingerprint(id))}
             />
             <FilesTab files={files} />
           </>
