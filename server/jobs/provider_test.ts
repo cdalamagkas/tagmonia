@@ -7,6 +7,7 @@ import { z } from "zod";
 import type { Db } from "../db/db.ts";
 import { JellyfinClient, JellyfinConfigError } from "../integrations/jellyfin.ts";
 import type { CredentialStore, ProviderId } from "../providers/credentials.ts";
+import { USER_KEY_REQUIRED } from "../providers/acoustid.ts";
 import type { MusicBrainzClient } from "../providers/musicbrainz/client.ts";
 import { type Job, type JobQueue, PermanentJobError } from "./queue.ts";
 
@@ -47,11 +48,12 @@ export async function testProvider(id: ProviderId, deps: ProviderTestDeps): Prom
         : { ok: false, message: "MusicBrainz did not find a known release" };
     }
     case "acoustid": {
-      const { apiKey } = await deps.creds.get("acoustid");
+      const { apiKey, userKey } = await deps.creds.get("acoustid");
       if (!apiKey) return { ok: false, message: "no API key" };
-      // An invalid fingerprint costs nothing; the error code tells whether the key was accepted.
+      // An invalid fingerprint costs nothing; the error code tells whether the keys were accepted.
       const res = await get(deps, "https://api.acoustid.org/v2/lookup", {
         "Content-Type": "application/x-www-form-urlencoded",
+        ...(userKey ? { "Acoustid-User-Key": userKey } : {}),
       }, { method: "POST", body: new URLSearchParams({ client: apiKey, duration: "30", fingerprint: "AQAA" }) });
       const body = await res.json().catch(() => ({}));
       const code = z.object({ error: z.object({ code: z.number() }) }).safeParse(body);
@@ -63,7 +65,15 @@ export async function testProvider(id: ProviderId, deps: ProviderTestDeps): Prom
             "AcoustID rejected the API key. Lookups need an application key (acoustid.org/my-applications), not the user API key from your profile.",
         };
       }
-      if (res.ok || (code.success && code.data.error.code === 3)) return { ok: true, message: "API key accepted" };
+      if (code.success && code.data.error.code === 21) return { ok: false, message: USER_KEY_REQUIRED };
+      if (res.ok || (code.success && code.data.error.code === 3)) {
+        return {
+          ok: true,
+          message: userKey
+            ? "API key accepted"
+            : "API key accepted. Add your user API key too: AcoustID requires it for lookups from 1 January 2027",
+        };
+      }
       return { ok: false, message: `AcoustID answered HTTP ${res.status}` };
     }
     case "deezer": {

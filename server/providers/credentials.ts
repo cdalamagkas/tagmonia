@@ -56,8 +56,19 @@ export const PROVIDERS: readonly ProviderDef[] = [
     id: "acoustid",
     name: "AcoustID",
     tier: "core",
-    fields: [{ key: "apiKey", label: "Application API key", secret: true, kind: "text", env: "TAGMONIA_ACOUSTID_KEY" }],
-    help: "Fingerprint identification. A free application key from acoustid.org/new-application.",
+    fields: [
+      { key: "apiKey", label: "Application API key", secret: true, kind: "text", env: "TAGMONIA_ACOUSTID_KEY" },
+      {
+        key: "userKey",
+        label: "Your user API key",
+        secret: true,
+        kind: "text",
+        env: "TAGMONIA_ACOUSTID_USER_KEY",
+        optional: true,
+      },
+    ],
+    help:
+      "Fingerprint identification. A free application key from acoustid.org/new-application, and your own user API key from acoustid.org/api-key: AcoustID requires it for lookups from 1 January 2027.",
   },
   {
     id: "deezer",

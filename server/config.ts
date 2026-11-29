@@ -19,6 +19,9 @@ const envSchema = z.object({
   /** AcoustID application key (D37); the _FILE form reads it from a Docker secret. */
   TAGMONIA_ACOUSTID_KEY: z.string().min(1).optional(),
   TAGMONIA_ACOUSTID_KEY_FILE: z.string().min(1).optional(),
+  /** Your own AcoustID user key: needed to submit fingerprints, and for lookups from 2027-01-01 (D79). */
+  TAGMONIA_ACOUSTID_USER_KEY: z.string().min(1).optional(),
+  TAGMONIA_ACOUSTID_USER_KEY_FILE: z.string().min(1).optional(),
   /** Jellyfin rescan after writes (§13, D44). */
   TAGMONIA_JELLYFIN_URL: z.url({ protocol: /^https?$/ }).optional(),
   TAGMONIA_JELLYFIN_KEY: z.string().min(1).optional(),
@@ -60,6 +63,9 @@ export interface Config {
   /** Never log or return these (CLAUDE.md safety rule 7). Resolve with `resolveAcoustidKey`. */
   acoustidKey?: string;
   acoustidKeyFile?: string;
+  /** Never log or return these (CLAUDE.md safety rule 7). Resolve with `resolveAcoustidUserKey`. */
+  acoustidUserKey?: string;
+  acoustidUserKeyFile?: string;
   jellyfinUrl?: string;
   /** Never log or return (CLAUDE.md safety rule 7). Resolve with `resolveJellyfinKey`. */
   jellyfinKey?: string;
@@ -91,7 +97,7 @@ export function loadConfig(env: Record<string, string | undefined> = Deno.env.to
     throw new Error(`Invalid configuration in: ${fields}`);
   }
   const e = parsed.data;
-  for (const name of ["ACOUSTID", "JELLYFIN"] as const) {
+  for (const name of ["ACOUSTID", "ACOUSTID_USER", "JELLYFIN"] as const) {
     if (e[`TAGMONIA_${name}_KEY`] && e[`TAGMONIA_${name}_KEY_FILE`]) {
       throw new Error(`Set only one of TAGMONIA_${name}_KEY and TAGMONIA_${name}_KEY_FILE`);
     }
@@ -148,6 +154,8 @@ export function loadConfig(env: Record<string, string | undefined> = Deno.env.to
     secretKey: e.TAGMONIA_SECRET_KEY,
     acoustidKey: e.TAGMONIA_ACOUSTID_KEY,
     acoustidKeyFile: e.TAGMONIA_ACOUSTID_KEY_FILE,
+    acoustidUserKey: e.TAGMONIA_ACOUSTID_USER_KEY,
+    acoustidUserKeyFile: e.TAGMONIA_ACOUSTID_USER_KEY_FILE,
     jellyfinUrl: e.TAGMONIA_JELLYFIN_URL,
     jellyfinKey: e.TAGMONIA_JELLYFIN_KEY,
     jellyfinKeyFile: e.TAGMONIA_JELLYFIN_KEY_FILE,
@@ -192,6 +200,11 @@ async function resolveSecret(value: string | undefined, file: string | undefined
 
 export function resolveAcoustidKey(config: Config): Promise<string | undefined> {
   return resolveSecret(config.acoustidKey, config.acoustidKeyFile, "TAGMONIA_ACOUSTID_KEY");
+}
+
+/** Your AcoustID user key (D79), read at startup like the application key. */
+export function resolveAcoustidUserKey(config: Config): Promise<string | undefined> {
+  return resolveSecret(config.acoustidUserKey, config.acoustidUserKeyFile, "TAGMONIA_ACOUSTID_USER_KEY");
 }
 
 /** The Jellyfin API key (§13, D44); read at startup like the AcoustID key. */

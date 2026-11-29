@@ -3,7 +3,14 @@ import { join } from "node:path";
 import { bootstrapAdmin } from "./auth/bootstrap.ts";
 import { LoginThrottle } from "./auth/ratelimit.ts";
 import { SessionStore } from "./auth/sessions.ts";
-import { checkInbox, loadConfig, resolveAcoustidKey, resolveJellyfinKey, resolveOidcSecret } from "./config.ts";
+import {
+  checkInbox,
+  loadConfig,
+  resolveAcoustidKey,
+  resolveAcoustidUserKey,
+  resolveJellyfinKey,
+  resolveOidcSecret,
+} from "./config.ts";
 import { OidcLogin } from "./auth/oidc.ts";
 import { JellyfinClient } from "./integrations/jellyfin.ts";
 import { enqueueRefresh, folderOfBatch, registerRefreshJob } from "./jobs/refresh.ts";
@@ -59,7 +66,7 @@ async function main() {
   // Credentials (§14.3, D46): environment variables win; otherwise the encrypted store behind the providers page.
   const vault = await Vault.open({ secretKey: config.secretKey, configDir: config.configDir });
   const creds = new CredentialStore(db, vault, {
-    acoustid: { apiKey: await resolveAcoustidKey(config) },
+    acoustid: { apiKey: await resolveAcoustidKey(config), userKey: await resolveAcoustidUserKey(config) },
     jellyfin: { url: config.jellyfinUrl, apiKey: await resolveJellyfinKey(config), library: config.jellyfinLibrary },
   });
   const snaps = new SnapshotCache(db, join(config.configDir, "snaps"));
@@ -69,11 +76,13 @@ async function main() {
   const acoustidLimiter = new RateLimiter({ requests: 1, perMs: 1000 / settings.providers.acoustid.requestsPerSecond });
   let acoustid: { key: string; source: FingerprintSource } | null = null;
   const fingerprints = async (): Promise<FingerprintSource | null> => {
-    const { apiKey } = await creds.get("acoustid");
+    const { apiKey, userKey } = await creds.get("acoustid");
     if (!apiKey) return null;
-    if (acoustid?.key !== apiKey) {
+    // Rebuilt when either key changes; the user key is sent with each request (D79).
+    const keys = `${apiKey}\n${userKey ?? ""}`;
+    if (acoustid?.key !== keys) {
       acoustid = {
-        key: apiKey,
+        key: keys,
         source: createAcoustIdSource({
           db,
           musicDir: config.musicDir,
@@ -82,6 +91,7 @@ async function main() {
           minScore: () => settings.providers.acoustid.minScore,
           acoustid: new AcoustIdClient({
             apiKey,
+            userKey,
             cache: snaps,
             http: { userAgent: USER_AGENT, limiter: acoustidLimiter },
           }),

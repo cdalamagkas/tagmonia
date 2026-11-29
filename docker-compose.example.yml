@@ -27,6 +27,8 @@ services:
       # AcoustID
       #- TAGMONIA_ACOUSTID_KEY=your-acoustid-application-key
       #- TAGMONIA_ACOUSTID_KEY_FILE=/run/secrets/acoustid_key
+      #- TAGMONIA_ACOUSTID_USER_KEY=your-acoustid-user-key
+      #- TAGMONIA_ACOUSTID_USER_KEY_FILE=/run/secrets/acoustid_user_key
 
       # Jellyfin
       #- TAGMONIA_JELLYFIN_URL=https://jellyfin.home.example # REQUIRED for Jellyfin
