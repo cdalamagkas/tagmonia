@@ -5,7 +5,9 @@
  *
  * Limits and formats were checked on 2026-11-24 (D37): at most 3 requests per
  * second; errors are `{"status":"error","error":{"code","message"}}`, with code 4
- * for an invalid API key.
+ * for an invalid API key. Checked again on 2026-11-29 (D79): from 2027-01-01 lookups
+ * also need the user's own key (error 21 without it), sent in the Acoustid-User-Key
+ * header, which AcoustID prefers to a parameter.
  */
 import { z } from "zod";
 import { politeFetch, type PoliteFetchOptions, ProviderHttpError } from "./http.ts";
@@ -38,15 +40,22 @@ const errorSchema = z.object({
 
 export type AcoustIdResult = z.infer<typeof lookupSchema>["results"][number];
 
-/** The configured key was rejected: retrying cannot help, and no other lookup will succeed either. */
+export const USER_KEY_HEADER = "Acoustid-User-Key";
+
+/** A key was rejected or is missing: retrying cannot help, and no other lookup will succeed either. */
 export class AcoustIdKeyError extends Error {
   override name = "AcoustIdKeyError";
-  constructor() {
-    super(
+  constructor(
+    message =
       "AcoustID rejected the API key: lookups need an application key (acoustid.org/my-applications), not the user API key",
-    );
+  ) {
+    super(message);
   }
 }
+
+/** AcoustID error 21 (from 2027-01-01, D79). */
+export const USER_KEY_REQUIRED =
+  "AcoustID now needs your user API key too: add it under Settings → Providers → AcoustID (from acoustid.org/api-key)";
 
 export class AcoustIdError extends Error {
   override name = "AcoustIdError";
@@ -54,6 +63,8 @@ export class AcoustIdError extends Error {
 
 export interface AcoustIdClientOptions {
   apiKey: string;
+  /** The user's own key (D79); never part of a cache key or a URL. */
+  userKey?: string;
   http: PoliteFetchOptions;
   cache: SnapshotCache;
 }
@@ -84,7 +95,10 @@ export class AcoustIdClient {
       duration: String(durationSec),
       fingerprint,
     });
-    const res = await politeFetch(new URL(LOOKUP_URL), this.opts.http, signal, { form });
+    const http = this.opts.userKey
+      ? { ...this.opts.http, headers: { ...this.opts.http.headers, [USER_KEY_HEADER]: this.opts.userKey } }
+      : this.opts.http;
+    const res = await politeFetch(new URL(LOOKUP_URL), http, signal, { form });
     const body = await res.text();
     if (!res.ok) throw errorFrom(res.status, body);
     const value = parse(body);
@@ -103,6 +117,7 @@ function errorFrom(status: number, body: string): Error {
   const e = errorSchema.safeParse(json);
   if (!e.success) return new ProviderHttpError(status, LOOKUP_URL);
   if (e.data.error.code === 4) return new AcoustIdKeyError();
+  if (e.data.error.code === 21) return new AcoustIdKeyError(USER_KEY_REQUIRED);
   return new AcoustIdError(`AcoustID error ${e.data.error.code}: ${e.data.error.message}`);
 }
 

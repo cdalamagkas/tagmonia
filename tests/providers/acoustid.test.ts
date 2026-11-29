@@ -21,22 +21,24 @@ const OK = {
   }],
 };
 
-async function setup(responses: Response[]) {
+async function setup(responses: Response[], userKey?: string) {
   const dir = await Deno.makeTempDir({ prefix: "tagmonia-acoustid-" });
   const db = await openMigratedDb(":memory:");
-  const seen: { url: string; method: string; body: string; ua: string | null }[] = [];
+  const seen: { url: string; method: string; body: string; ua: string | null; userKey: string | null }[] = [];
   const fetch: typeof globalThis.fetch = async (input, init) => {
     seen.push({
       url: String(input),
       method: init?.method ?? "GET",
       body: String(init?.body ?? ""),
       ua: new Headers(init?.headers).get("user-agent"),
+      userKey: new Headers(init?.headers).get("acoustid-user-key"),
     });
     return await Promise.resolve(responses.shift() ?? new Response("{}", { status: 500 }));
   };
   const clock = new FakeClock();
   const client = new AcoustIdClient({
     apiKey: KEY,
+    userKey,
     cache: new SnapshotCache(db, dir),
     http: { userAgent: USER_AGENT, fetch, clock, limiter: new RateLimiter({ requests: 1, perMs: 334 }, clock) },
   });
@@ -96,4 +98,28 @@ Deno.test("a 429 from AcoustID is retried", async () => {
   const { value } = await s.client.lookup("AQAAfp", 100);
   assertEquals(value.length, 1);
   assertEquals(s.seen.length, 2);
+});
+
+Deno.test("the user key goes in its header only: not in the body, the URL or the cache key (D79)", async () => {
+  await using s = await setup([new Response(JSON.stringify(OK))], "user-key-456");
+  await s.client.lookup("AQAAfp", 100);
+  assertEquals(s.seen[0].userKey, "user-key-456");
+  assertEquals(s.seen[0].body.includes("user-key-456") || s.seen[0].url.includes("user-key-456"), false);
+  const keys = s.db.prepare("SELECT request_key FROM snapshot").all() as { request_key: string }[];
+  assertEquals(keys[0].request_key.includes("user-key-456"), false);
+  {
+    await using t = await setup([new Response(JSON.stringify(OK))]);
+    await t.client.lookup("AQAAfp", 100);
+    assertEquals(t.seen[0].userKey, null, "no user key, no header");
+  }
+});
+
+Deno.test("error 21 (no user key, from 2027) says where to add it", async () => {
+  await using s = await setup([
+    new Response(JSON.stringify({ error: { code: 21, message: "user_key_required" }, status: "error" }), {
+      status: 400,
+    }),
+  ]);
+  const e = await assertRejects(() => s.client.lookup("AQAAfp", 100), AcoustIdKeyError);
+  assertStringIncludes(e.message, "Settings → Providers → AcoustID");
 });

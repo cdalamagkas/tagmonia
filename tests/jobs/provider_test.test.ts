@@ -9,7 +9,7 @@ import { memoryDb } from "../helpers/app.ts";
 async function deps(responses: Response[], creds: Record<string, Record<string, string>> = {}) {
   const db = await memoryDb();
   const store = new CredentialStore(db, await Vault.open({ secretKey: "k".repeat(40), configDir: "/x" }), creds);
-  const seen: { url: string; auth: string | null; body: string }[] = [];
+  const seen: { url: string; auth: string | null; body: string; userKey: string | null }[] = [];
   const d: ProviderTestDeps = {
     db,
     creds: store,
@@ -20,6 +20,7 @@ async function deps(responses: Response[], creds: Record<string, Record<string, 
       seen.push({
         url: String(input),
         auth: new Headers(init?.headers).get("authorization"),
+        userKey: new Headers(init?.headers).get("acoustid-user-key"),
         body: String(init?.body ?? ""),
       });
       return Promise.resolve(responses.shift() ?? new Response(null, { status: 500 }));
@@ -31,9 +32,17 @@ async function deps(responses: Response[], creds: Record<string, Record<string, 
 const err = (code: number) => Response.json({ status: "error", error: { code, message: "x" } }, { status: 400 });
 
 Deno.test("AcoustID: an invalid-fingerprint error means the key works; code 4 means it does not", async () => {
-  let s = await deps([err(3)], { acoustid: { apiKey: "AK" } });
+  let s = await deps([err(3)], { acoustid: { apiKey: "AK", userKey: "UK" } });
   assertEquals(await testProvider("acoustid", s.d), { ok: true, message: "API key accepted" });
   assert(s.seen[0].body.includes("client=AK") && !s.seen[0].url.includes("AK"), "key in the body only");
+  assertEquals(s.seen[0].userKey, "UK");
+  assert(!s.seen[0].body.includes("UK"), "the user key in its header only");
+  // Without the user key: works until 2027, and says so (D79).
+  s = await deps([err(3)], { acoustid: { apiKey: "AK" } });
+  const r = await testProvider("acoustid", s.d);
+  assertEquals([r.ok, r.message.includes("user API key")], [true, true]);
+  s = await deps([err(21)], { acoustid: { apiKey: "AK" } });
+  assertEquals((await testProvider("acoustid", s.d)).ok, false);
   s = await deps([err(4)], { acoustid: { apiKey: "AK" } });
   assertEquals((await testProvider("acoustid", s.d)).ok, false);
   s = await deps([]);
