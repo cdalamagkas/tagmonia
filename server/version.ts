@@ -19,7 +19,8 @@ function releaseVersion(): string | null {
 }
 
 export const VERSION = releaseVersion() ?? DEV_VERSION;
-export const PROJECT_URL = "https://github.com/cdalamagkas/tagmonia";
+export { PROJECT_URL } from "../shared/project.ts";
+import { PROJECT_URL } from "../shared/project.ts";
 /**
  * MusicBrainz requires `AppName/version ( contact )` on every request, where the
  * contact is a URL or email (§9.3, CLAUDE.md safety rule 4). The project URL is the contact.

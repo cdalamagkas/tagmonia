@@ -1579,3 +1579,44 @@ textarea.tm-ignore {
     padding-left: 0;
   }
 }
+/* Settings → About (D86): the logo follows the theme */
+.tm-logo-ink {
+  fill: var(--tm-ink);
+}
+.tm-logo-ink-stroke {
+  stroke: var(--tm-ink);
+}
+.tm-logo-tagline {
+  fill: var(--tm-slate);
+}
+.tm-logo-dot {
+  fill: var(--tm-orange);
+}
+.tm-about {
+  text-align: center;
+  padding-top: 32px;
+}
+.tm-logo {
+  display: block;
+  margin: 0 auto 16px;
+  max-width: 100%;
+  height: auto;
+}
+.tm-about-version {
+  margin: 0 0 12px;
+}
+.tm-about-version .tm-muted {
+  margin-left: 6px;
+}
+.tm-about-intro {
+  max-width: 560px;
+  margin: 0 auto 16px;
+  color: var(--tm-slate);
+}
+.tm-about-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px 20px;
+  margin: 0;
+}
