@@ -59,7 +59,8 @@ MusicBrainz does not have yet can be tagged from another source and added to Mus
 
 **Writing**
 
-- A backup first, an atomic write, a read-back check with automatic restore, and **undo** for every write.
+- A backup first, an atomic write, a read-back check with automatic restore, and **undo** for every write. The
+  History tab shows what each write changed, field by field, before you undo it.
 - Optional renaming and moving of albums by a naming template (built-in or your own), with a preview of every new file
   name; nothing is ever overwritten.
 - A read-only mode that never writes to your library.

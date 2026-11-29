@@ -1529,3 +1529,53 @@ textarea.tm-ignore {
 .tm-release-header-actions {
   margin-left: auto;
 }
+/* History (D85): each write with what it changed */
+.tm-history {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.tm-history > li {
+  border-top: 1px solid var(--tm-rule);
+  padding: 8px 0;
+}
+.tm-history-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+.tm-history-toggle {
+  display: flex;
+  gap: 4px;
+  align-items: flex-start;
+  border: 0;
+  background: none;
+  padding: 2px 0;
+  font: inherit;
+  color: var(--tm-ink);
+  text-align: left;
+  cursor: pointer;
+}
+.tm-history-result {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.tm-history-details {
+  padding: 4px 0 4px 22px;
+}
+.tm-history-details h4 {
+  margin: 12px 0 4px;
+  font-size: 0.95rem;
+}
+.tm-history-changes th:first-child {
+  width: 30%;
+}
+@media (max-width: 520px) {
+  .tm-history-details {
+    padding-left: 0;
+  }
+}

@@ -155,11 +155,34 @@ Deno.test("history lists batches with per-file results; only finished writes are
     const done = batch("done");
     const failed = batch("failed", "write", 0);
     const undo = batch("done", "undo");
-    t.db.prepare("INSERT INTO file_backup (write_batch_id, path, status) VALUES (?, 'A/01.flac', 'written')").run(done);
+    // What the write did (D85): the tags before and read back after; "genre" was asked but did not change.
+    t.db.prepare(
+      `INSERT INTO file_backup (write_batch_id, path, status, tags_before, change, tags_after, pictures_before,
+                                pictures_after)
+       VALUES (?, 'A/01.flac', 'written', ?, ?, ?, ?, ?)`,
+    ).run(
+      done,
+      JSON.stringify({ title: "old", date: "2019", genre: ["rock"], comment: "x" }),
+      JSON.stringify({ set: { title: "New", date: "2019-05-03", genre: ["rock"] }, remove: ["comment"] }),
+      JSON.stringify({ title: "New", date: "2019-05-03", genre: ["rock"] }),
+      JSON.stringify([{ type: "front", mime: "image/jpeg", sha256: "a".repeat(64) }]),
+      JSON.stringify([{ type: "front", mime: "image/jpeg", sha256: "b".repeat(64) }]),
+    );
     const body: HistoryResponse = await (await t.request(`/api/library/releases/${candidateId}/history`, { cookie }))
       .json();
     assertEquals(body.batches.map((b) => [b.id, b.undoable]), [[undo, false], [failed, false], [done, true]]);
-    assertEquals(body.batches.at(-1)!.files, [{ path: "A/01.flac", status: "written", error: null }]);
+    assertEquals(body.batches.at(-1)!.files, [{
+      path: "A/01.flac",
+      status: "written",
+      error: null,
+      kind: "tags",
+      changes: [
+        { field: "comment", before: "x", after: null },
+        { field: "date", before: "2019", after: "2019-05-03" },
+        { field: "title", before: "old", after: "New" },
+      ],
+      cover: "replaced",
+    }]);
     const post = (id: number) => t.request(`/api/batches/${id}/undo`, { method: "POST", cookie, csrf });
     assertEquals((await post(failed)).status, 409);
     assertEquals((await post(undo)).status, 409);

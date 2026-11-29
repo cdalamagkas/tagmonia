@@ -675,6 +675,12 @@ export interface WriteFileResultDto {
   path: string;
   status: "written" | "skipped_stale" | "skipped_changed" | "failed" | "restored";
   error: string | null;
+  /** "tags" for an audio file; "folder_image" for the album's cover.jpg. */
+  kind: "tags" | "folder_image";
+  /** The fields that changed, as read just before and just after (D85). */
+  changes: { field: string; before: unknown; after: unknown }[];
+  /** The front cover (embedded) or the folder image, when it changed. */
+  cover: "added" | "replaced" | "removed" | null;
 }
 
 export interface WriteBatchDto {
