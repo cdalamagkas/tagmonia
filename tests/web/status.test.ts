@@ -507,3 +507,13 @@ Deno.test("the AcoustID line: what is under way or waiting, and the error to sho
     "refused",
   );
 });
+
+Deno.test("appearance: a stored light or dark, else the system's (D84)", async () => {
+  const { appearanceOf } = await import("../../web/src/theme.ts");
+  assertEquals([appearanceOf("light"), appearanceOf("dark"), appearanceOf(null), appearanceOf("blue")], [
+    "light",
+    "dark",
+    "system",
+    "system",
+  ]);
+});

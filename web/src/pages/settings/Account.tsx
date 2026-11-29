@@ -1,13 +1,64 @@
 /**
- * Settings → Account (D71): who you are signed in as and how; with a local password, a form to change it. Accounts
- * from an identity provider or a proxy change their password there.
+ * Settings → Account (D71, D84): who you are signed in as and how; with a local password, a form to change it
+ * (accounts from an identity provider or a proxy change their password there); and the appearance, light or dark.
  */
 import { useEffect, useState } from "preact/hooks";
 import type { AuthState } from "../../../../shared/types.ts";
 import { api } from "../../api.ts";
+import { type Appearance, getAppearance, setAppearance } from "../../theme.ts";
 import { Note, type NoteValue } from "./Note.tsx";
 
 export function AccountSection() {
+  return (
+    <>
+      <AccountCard />
+      <AppearanceCard />
+    </>
+  );
+}
+
+const APPEARANCES: { value: Appearance; label: string; note: string }[] = [
+  { value: "system", label: "Like the system", note: "Light or dark as your device is set, changing with it." },
+  { value: "light", label: "Light", note: "" },
+  { value: "dark", label: "Dark", note: "" },
+];
+
+/** Light, dark, or as the system is set (D84): kept in this browser, so each device can differ. */
+function AppearanceCard() {
+  const [appearance, choose] = useState<Appearance>(getAppearance);
+  return (
+    <section class="tm-card">
+      <h2>Appearance</h2>
+      <div class="tm-radio-list" role="radiogroup" aria-label="Appearance">
+        {APPEARANCES.map((a) => (
+          <label key={a.value} class="tm-check">
+            <input
+              type="radio"
+              name="appearance"
+              checked={appearance === a.value}
+              onChange={() => {
+                setAppearance(a.value);
+                choose(a.value);
+              }}
+            />
+            <span>
+              <strong>{a.label}</strong>
+              {a.note && (
+                <>
+                  <br />
+                  <span class="tm-muted">{a.note}</span>
+                </>
+              )}
+            </span>
+          </label>
+        ))}
+      </div>
+      <p class="tm-muted tm-small-note">Remembered in this browser.</p>
+    </section>
+  );
+}
+
+function AccountCard() {
   const [auth, setAuth] = useState<AuthState | null>(null);
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
