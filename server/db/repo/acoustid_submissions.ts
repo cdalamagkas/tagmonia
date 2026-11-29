@@ -85,6 +85,22 @@ export function setSubmissionStatus(
   ).run(status, acoustidId, now, submissionId);
 }
 
+/** Every submission of the release still waiting was asked about now, answered or not (D81). */
+export function markChecked(db: Db, candidateId: number, now: number): void {
+  db.prepare("UPDATE acoustid_submission SET checked_at = ? WHERE candidate_id = ? AND status = 'pending'").run(
+    now,
+    candidateId,
+  );
+}
+
+/** When AcoustID was last asked about the release's submissions. */
+export function lastChecked(db: Db, candidateId: number): number | null {
+  const r = db.prepare("SELECT max(checked_at) AS t FROM acoustid_submission WHERE candidate_id = ?").get(
+    candidateId,
+  ) as { t: number | null };
+  return r.t;
+}
+
 /** A release's submissions, newest first. */
 export function submissionsFor(db: Db, candidateId: number): AcoustIdSubmission[] {
   return (db.prepare("SELECT * FROM acoustid_submission WHERE candidate_id = ? ORDER BY id DESC").all(

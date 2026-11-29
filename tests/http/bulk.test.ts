@@ -2,6 +2,7 @@
 import { assertEquals, assertStringIncludes } from "@std/assert";
 import { reconcileUnit, upsertFile } from "../../server/db/repo/library.ts";
 import { saveProposal } from "../../server/db/repo/proposals.ts";
+import { addSubmission } from "../../server/db/repo/acoustid_submissions.ts";
 import type { BulkResponse, LibrarySummary, ReleaseDetail } from "../../shared/types.ts";
 import { makeTestApp, signIn, type TestApp } from "../helpers/app.ts";
 
@@ -190,7 +191,13 @@ Deno.test("submitting fingerprints: both AcoustID keys, and only releases whose 
       assertEquals((await bulk({ action: "submit_fingerprints", ids: [ids.ready1] })).status, 409);
       const detail = (await (await t.request(`/api/library/releases/${ids.ready1}`, { cookie: auth.cookie }))
         .json()) as ReleaseDetail;
-      assertEquals(detail.fingerprint.submit, { available: false, eligible: 0, job: null, submissions: [] });
+      assertEquals(detail.fingerprint.submit, {
+        available: false,
+        eligible: 0,
+        job: null,
+        submissions: [],
+        check: { lastCheckedAt: null, nextCheckAt: null, running: false, error: null },
+      });
     } finally {
       await t.cleanup();
     }
@@ -219,6 +226,34 @@ Deno.test("submitting fingerprints: both AcoustID keys, and only releases whose 
     assertEquals(detail.fingerprint.submit.job?.state, "queued");
     const summary = (await (await t.request("/api/library/summary", { cookie: auth.cookie })).json()) as LibrarySummary;
     assertEquals(summary.jobs.submit, 2);
+  } finally {
+    await t.cleanup();
+  }
+});
+
+Deno.test("Check now: only while a submission waits for AcoustID (D81)", async () => {
+  const { t, auth, ids } = await app(false, "app");
+  try {
+    const check = () => t.request(`/api/library/releases/${ids.ready1}/acoustid/check`, { method: "POST", ...auth });
+    const none = await check();
+    assertEquals(none.status, 409);
+    assertStringIncludes((await none.json()).error, "No submission is waiting");
+    const fileId =
+      (t.db.prepare("SELECT id FROM library_file WHERE folder = 'Rock/Ready One'").get() as { id: number }).id;
+    addSubmission(t.db, {
+      candidateId: ids.ready1,
+      fileId,
+      recordingMbid: "11111111-1111-4111-8111-111111111111",
+      fingerprintSha256: "x",
+      submissionId: 5,
+      status: "pending",
+      error: null,
+      submittedAt: 1,
+    });
+    assertEquals((await check()).status, 202);
+    const detail = (await (await t.request(`/api/library/releases/${ids.ready1}`, { cookie: auth.cookie }))
+      .json()) as ReleaseDetail;
+    assertEquals(detail.fingerprint.submit.check.nextCheckAt !== null, true, "the check shows as coming");
   } finally {
     await t.cleanup();
   }

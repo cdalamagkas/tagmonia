@@ -7,6 +7,8 @@ import { saveProposal } from "../../server/db/repo/proposals.ts";
 import {
   ACOUSTID_CHECK_JOB,
   type AcoustIdServices,
+  checkState,
+  enqueueCheckNow,
   enqueueSubmit,
   registerAcoustIdSubmitJobs,
 } from "../../server/jobs/acoustid_submit.ts";
@@ -62,7 +64,7 @@ function release(db: Db) {
   return { id, files };
 }
 
-async function setup(opts: { status?: SubmissionState[][]; submitError?: Error } = {}) {
+async function setup(opts: { status?: SubmissionState[][]; submitError?: Error; statusError?: Error } = {}) {
   const db = await memoryDb();
   let now = 1_000_000;
   const queue = new JobQueue(db, { logger: nullLogger, retryBaseMs: 1, now: () => now });
@@ -91,6 +93,7 @@ async function setup(opts: { status?: SubmissionState[][]; submitError?: Error }
       },
       submissionStatus(ids: number[]) {
         asked.push(ids);
+        if (opts.statusError) return Promise.reject(opts.statusError);
         return Promise.resolve(statuses.shift() ?? ids.map((id) => ({ id, status: "pending", acoustidId: null })));
       },
     } as unknown as AcoustIdClient,
@@ -250,4 +253,59 @@ Deno.test("a fingerprint AcoustID did not take is recorded as failed and may be 
   await queue.drain();
   assertEquals(sent, 2);
   db.close();
+});
+
+Deno.test("checks go before background work, record when they asked, and say what comes next", async () => {
+  const t = await setup();
+  enqueueSubmit(t.queue, t.id);
+  await t.queue.drain();
+  assertEquals(checkState(t.db, t.queue, t.id), {
+    lastCheckedAt: null,
+    nextCheckAt: 1_060_000,
+    running: false,
+    error: null,
+  });
+  // A backlog of identification queued before the check is due: the check still runs first.
+  const ran: string[] = [];
+  t.queue.register("identify", () => {
+    ran.push(`identify (asked ${t.asked.length})`);
+    return Promise.resolve(null);
+  });
+  t.queue.enqueue("identify", {});
+  t.advance(60_000);
+  await t.queue.drain();
+  assertEquals(ran, ["identify (asked 1)"], "AcoustID was asked before the older identification ran");
+  const s = checkState(t.db, t.queue, t.id);
+  assertEquals([s.lastCheckedAt, s.nextCheckAt], [1_060_000, 1_060_000 + 120_000], "asked, still pending");
+  t.db.close();
+});
+
+Deno.test("Check now asks once and starts no new series", async () => {
+  const t = await setup();
+  enqueueSubmit(t.queue, t.id);
+  await t.queue.drain();
+  // Let the whole series run out.
+  for (let i = 0; i < 12; i++) {
+    t.advance(3_600_000);
+    await t.queue.drain();
+  }
+  const before = t.asked.length;
+  assertEquals(checkState(t.db, t.queue, t.id).nextCheckAt, null, "no more automatic checks");
+  enqueueCheckNow(t.queue, t.id, t.advance(0));
+  await t.queue.drain();
+  assertEquals(t.asked.length, before + 1);
+  assertEquals(checkState(t.db, t.queue, t.id).nextCheckAt, null, "still none scheduled after it");
+  t.db.close();
+});
+
+Deno.test("a check that fails is shown with its reason", async () => {
+  const u = await setup({ statusError: new AcoustIdKeyError("AcoustID refused your user API key: invalid") });
+  enqueueSubmit(u.queue, u.id);
+  await u.queue.drain();
+  u.advance(60_000);
+  await u.queue.drain();
+  const s = checkState(u.db, u.queue, u.id);
+  assertEquals([s.running, s.nextCheckAt], [false, null]);
+  assertStringIncludes(s.error!, "user API key");
+  u.db.close();
 });

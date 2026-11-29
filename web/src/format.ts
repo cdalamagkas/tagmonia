@@ -22,6 +22,15 @@ export function when(ms: number | null): string {
   return ms === null ? "–" : new Date(ms).toLocaleString();
 }
 
+/** "just now", "3 min ago", "in 4 min", "2 h ago": for times close to now. */
+export function relative(ms: number, now: number = Date.now()): string {
+  const d = ms - now;
+  const min = Math.round(Math.abs(d) / 60_000);
+  if (min < 1) return d > 0 ? "in less than a minute" : "just now";
+  const span = min < 60 ? `${min} min` : `${Math.round(min / 60)} h`;
+  return d > 0 ? `in ${span}` : `${span} ago`;
+}
+
 /** Display form of a canonical tag value. */
 export function tagValue(v: unknown): string {
   if (v === undefined || v === null) return "";

@@ -23,6 +23,11 @@ const POLL_MS = 1500;
 export function isLive(s: ReleaseState & { detail?: Pick<ReleaseDetail, "fingerprint"> }): boolean {
   const fp = s.detail?.fingerprint.job?.state;
   const sub = s.detail?.fingerprint.submit.job?.state;
+  const check = s.detail?.fingerprint.submit.check;
+  // A check running, or due within the next poll: show its answer as it comes.
+  if (check && (check.running || (check.nextCheckAt !== null && check.nextCheckAt <= Date.now() + POLL_MS))) {
+    return true;
+  }
   return fp === "queued" || fp === "running" || sub === "queued" || sub === "running" || !!s.identification.job ||
     s.identification.status === "identifying" ||
     !!s.proposal.job ||

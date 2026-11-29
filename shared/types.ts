@@ -306,6 +306,13 @@ export interface ReleaseDetail {
       job: JobDto<unknown, SubmitResultDto> | null;
       /** Each file's latest submission. */
       submissions: FingerprintSubmissionDto[];
+      /** How the status checks stand: AcoustID imports submissions in the background (D81). */
+      check: {
+        lastCheckedAt: number | null;
+        nextCheckAt: number | null;
+        running: boolean;
+        error: string | null;
+      };
     };
   };
 }
