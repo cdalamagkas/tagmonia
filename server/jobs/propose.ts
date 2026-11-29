@@ -7,7 +7,7 @@
 import { Roots } from "../fs/safe_path.ts";
 import { z } from "zod";
 import type { Db } from "../db/db.ts";
-import { getRelease } from "../db/repo/library.ts";
+import { acoustidIds, getRelease } from "../db/repo/library.ts";
 import {
   type ChosenBy,
   latestProposal,
@@ -251,6 +251,7 @@ async function proposeFromMusicBrainz(
     snapshotId: rel.snapshotId,
     locks: listLocks(deps.db),
     provenance: merged.provenance,
+    acoustidIds: acoustidIds(deps.db, files.map((f) => f.id)),
   });
   const proposalId = saveProposal(deps.db, {
     candidateId: found.release.id,
@@ -397,6 +398,7 @@ async function proposeFromProvider(
     snapshotId: null,
     locks: listLocks(deps.db),
     provenance: proposed.provenance,
+    acoustidIds: acoustidIds(deps.db, files.map((f) => f.id)),
   });
   const proposalId = saveProposal(deps.db, {
     candidateId: found.release.id,
@@ -522,6 +524,7 @@ async function proposeFromYouTube(
     snapshotId: null,
     locks: listLocks(deps.db),
     provenance: proposed.provenance,
+    acoustidIds: acoustidIds(deps.db, files.map((f) => f.id)),
   });
   const proposalId = saveProposal(deps.db, {
     candidateId: found.release.id,
@@ -594,6 +597,7 @@ function proposeFromSearchTerms(
     snapshotId: null,
     locks: listLocks(deps.db),
     provenance,
+    acoustidIds: acoustidIds(deps.db, files.map((f) => f.id)),
   });
   const proposalId = saveProposal(deps.db, {
     candidateId: found.release.id,

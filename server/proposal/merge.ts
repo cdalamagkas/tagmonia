@@ -23,7 +23,7 @@ import { valuesAgree } from "./compare.ts";
 import type { ProposedTags } from "./musicbrainz_tags.ts";
 
 /** "user": typed by the user as search terms (D63). */
-export type SourceId = "musicbrainz" | SourceProvider | "youtube" | "user";
+export type SourceId = "musicbrainz" | SourceProvider | "youtube" | "user" | "acoustid";
 
 export interface FieldProvenance {
   /** Whose value is proposed. */
