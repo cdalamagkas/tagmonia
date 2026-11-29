@@ -20,7 +20,12 @@ export interface FileFingerprintMatch {
 
 export interface FingerprintSource {
   /** Files that could not be fingerprinted or matched are absent from the map. */
-  lookup(files: FileEvidence[], signal?: AbortSignal): Promise<Map<number, FileFingerprintMatch>>;
+  /** `fresh`: not from the 30-day cache (fingerprinting on demand, and before submitting, D81). */
+  lookup(
+    files: FileEvidence[],
+    signal?: AbortSignal,
+    opts?: { fresh?: boolean },
+  ): Promise<Map<number, FileFingerprintMatch>>;
 }
 
 export interface AcoustIdSourceDeps {
@@ -39,7 +44,7 @@ export function createAcoustIdSource(deps: AcoustIdSourceDeps): FingerprintSourc
   const minScoreNow = () => typeof deps.minScore === "function" ? deps.minScore() : deps.minScore ?? 0.5;
   const fingerprint = deps.fingerprint ?? fingerprintFile;
   return {
-    async lookup(files, signal) {
+    async lookup(files, signal, opts) {
       const out = new Map<number, FileFingerprintMatch>();
       // Resolved per run: the mount may appear after startup.
       const roots = await Roots.open(deps.musicDir, deps.inboxDir);
@@ -57,7 +62,7 @@ export function createAcoustIdSource(deps: AcoustIdSourceDeps): FingerprintSourc
           }
           setFingerprint(deps.db, f.fileId, fp);
         }
-        const { value } = await deps.acoustid.lookup(fp.fingerprint, fp.durationSec, signal);
+        const { value } = await deps.acoustid.lookup(fp.fingerprint, fp.durationSec, signal, { fresh: opts?.fresh });
         const minScore = minScoreNow();
         const good = value.filter((r) => r.score >= minScore).sort((a, b) => b.score - a.score);
         setAcoustidId(deps.db, f.fileId, good[0]?.id ?? null);

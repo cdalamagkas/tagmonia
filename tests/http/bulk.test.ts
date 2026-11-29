@@ -1,5 +1,5 @@
 /** Bulk actions from the library (D75): each release checked as its own button would, the rest listed with why. */
-import { assertEquals } from "@std/assert";
+import { assertEquals, assertStringIncludes } from "@std/assert";
 import { reconcileUnit, upsertFile } from "../../server/db/repo/library.ts";
 import { saveProposal } from "../../server/db/repo/proposals.ts";
 import type { BulkResponse, LibrarySummary, ReleaseDetail } from "../../shared/types.ts";
@@ -59,10 +59,12 @@ function release(t: TestApp, folder: string, kind: Kind): number {
   return id;
 }
 
-async function app(readOnly = false, acoustid = false) {
+async function app(readOnly = false, acoustid: false | "app" | "both" = false) {
   const t = await makeTestApp({
     config: { readOnly },
-    envCredentials: acoustid ? { acoustid: { apiKey: "AK" } } : undefined,
+    envCredentials: acoustid
+      ? { acoustid: { apiKey: "AK", userKey: acoustid === "both" ? "UK" : undefined } }
+      : undefined,
   });
   const auth = await signIn(t);
   const ids = {
@@ -103,7 +105,7 @@ Deno.test("writing in bulk: only the ready ones are queued; the others say why",
     const again = (await (await bulk({ action: "write", ids: [ids.ready1] })).json()) as BulkResponse;
     assertEquals([again.queued, again.skipped[0].reason], [0, "A write or undo is already running for this release"]);
     const summary = (await (await t.request("/api/library/summary", { cookie: auth.cookie })).json()) as LibrarySummary;
-    assertEquals(summary.jobs, { identify: 0, write: 2, fingerprint: 0 });
+    assertEquals(summary.jobs, { identify: 0, write: 2, fingerprint: 0, submit: 0 });
   } finally {
     await t.cleanup();
   }
@@ -152,13 +154,13 @@ Deno.test("fingerprinting: needs an AcoustID key; one release or a whole view, n
       assertEquals(one.status, 409);
       const detail = (await (await t.request(`/api/library/releases/${ids.ready1}`, { cookie: auth.cookie }))
         .json()) as ReleaseDetail;
-      assertEquals(detail.fingerprint, { available: false, job: null });
+      assertEquals([detail.fingerprint.available, detail.fingerprint.job], [false, null]);
       assertEquals([detail.files[0].fingerprinted, detail.files[0].acoustidId], [false, null]);
     } finally {
       await t.cleanup();
     }
   }
-  const { t, auth, ids, bulk, jobs } = await app(true, true);
+  const { t, auth, ids, bulk, jobs } = await app(true, "app");
   try {
     const one = await t.request(`/api/library/releases/${ids.ready1}/fingerprint`, { method: "POST", ...auth });
     assertEquals(one.status, 202, "read-only mode still fingerprints: nothing is written");
@@ -173,6 +175,50 @@ Deno.test("fingerprinting: needs an AcoustID key; one release or a whole view, n
     assertEquals([detail.fingerprint.available, detail.fingerprint.job?.state], [true, "queued"]);
     const summary = (await (await t.request("/api/library/summary", { cookie: auth.cookie })).json()) as LibrarySummary;
     assertEquals(summary.jobs.fingerprint, 4);
+  } finally {
+    await t.cleanup();
+  }
+});
+
+Deno.test("submitting fingerprints: both AcoustID keys, and only releases whose tags carry recording IDs (D81)", async () => {
+  {
+    const { t, auth, ids, bulk } = await app(false, "app");
+    try {
+      const res = await t.request(`/api/library/releases/${ids.ready1}/acoustid/submit`, { method: "POST", ...auth });
+      assertEquals(res.status, 409);
+      assertStringIncludes((await res.json()).error, "user API key");
+      assertEquals((await bulk({ action: "submit_fingerprints", ids: [ids.ready1] })).status, 409);
+      const detail = (await (await t.request(`/api/library/releases/${ids.ready1}`, { cookie: auth.cookie }))
+        .json()) as ReleaseDetail;
+      assertEquals(detail.fingerprint.submit, { available: false, eligible: 0, job: null, submissions: [] });
+    } finally {
+      await t.cleanup();
+    }
+  }
+  const { t, auth, ids, bulk, jobs } = await app(true, "both");
+  try {
+    const none = await t.request(`/api/library/releases/${ids.ready1}/acoustid/submit`, { method: "POST", ...auth });
+    assertEquals(none.status, 409);
+    assertStringIncludes((await none.json()).error, "write the release first");
+    t.db.prepare("UPDATE library_file SET current_tags = ? WHERE folder IN ('Rock/Ready One', 'Rock/Ready Two')").run(
+      JSON.stringify({ title: "old", musicbrainz_recordingid: "11111111-1111-4111-8111-111111111111" }),
+    );
+    const one = await t.request(`/api/library/releases/${ids.ready1}/acoustid/submit`, { method: "POST", ...auth });
+    assertEquals(one.status, 202, "read-only mode still submits: nothing is written to the files");
+    const many = (await (await bulk({ action: "submit_fingerprints", ids: [ids.ready1, ids.ready2, ids.choices] }))
+      .json()) as BulkResponse;
+    assertEquals(many.queued, 1);
+    assertEquals(Object.fromEntries(many.skipped.map((s) => [s.name, s.reason])), {
+      "Ready One": "already being submitted",
+      Choice: "no file's tags carry a MusicBrainz recording ID yet: write the release first",
+    });
+    assertEquals(jobs("acoustid_submit").length, 2);
+    const detail = (await (await t.request(`/api/library/releases/${ids.ready1}`, { cookie: auth.cookie }))
+      .json()) as ReleaseDetail;
+    assertEquals([detail.fingerprint.submit.available, detail.fingerprint.submit.eligible], [true, 1]);
+    assertEquals(detail.fingerprint.submit.job?.state, "queued");
+    const summary = (await (await t.request("/api/library/summary", { cookie: auth.cookie })).json()) as LibrarySummary;
+    assertEquals(summary.jobs.submit, 2);
   } finally {
     await t.cleanup();
   }

@@ -114,6 +114,8 @@ export const api = {
   release: (id: number) => request<ReleaseDetail>("GET", `/api/library/releases/${id}`),
   /** Fingerprint the release's files and look them up on AcoustID now (D80). */
   fingerprint: (id: number) => request<JobDto>("POST", `/api/library/releases/${id}/fingerprint`),
+  /** Submit the files' fingerprints to AcoustID with their recording IDs (D81); the UI confirms first. */
+  submitFingerprints: (id: number) => request<JobDto>("POST", `/api/library/releases/${id}/acoustid/submit`),
   scan: () => request<ScanJobDto>("POST", "/api/library/scan"),
   identification: (id: number) => request<IdentificationDto>("GET", `/api/library/releases/${id}/identification`),
   proposal: (id: number) => request<ProposalResponse>("GET", `/api/library/releases/${id}/proposal`),

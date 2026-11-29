@@ -116,6 +116,7 @@ export function createApp(ctx: AppContext): Hono<AuthEnv> {
           : null,
       thresholds: () => ({ auto: ctx.settings.identify.autoThreshold, review: ctx.settings.identify.reviewThreshold }),
       fingerprints: () => ctx.creds.configured("acoustid"),
+      acoustidUserKey: async () => !!(await ctx.creds.get("acoustid")).userKey,
       naming: () => namingOf(ctx.settings),
       musicDir: config.musicDir,
       inbox: !!config.inboxDir,

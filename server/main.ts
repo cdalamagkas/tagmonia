@@ -21,6 +21,7 @@ import { enqueueIdentify, registerIdentifyJob } from "./jobs/identify.ts";
 import { enqueuePropose, registerProposeJob } from "./jobs/propose.ts";
 import { registerWriteJobs } from "./jobs/write.ts";
 import { registerFingerprintJob } from "./jobs/fingerprint.ts";
+import { type AcoustIdServices, registerAcoustIdSubmitJobs } from "./jobs/acoustid_submit.ts";
 import { enqueueInboxScan, registerScanJob } from "./jobs/scan.ts";
 import { InboxWatcher } from "./inbox/watch.ts";
 import { createLogger } from "./log.ts";
@@ -75,32 +76,38 @@ async function main() {
   // Built when first needed and again whenever the key changes, so a key saved in the app applies at once.
   // One limiter for every client it builds: AcoustID allows 3 requests per second in total (D37).
   const acoustidLimiter = new RateLimiter({ requests: 1, perMs: 1000 / settings.providers.acoustid.requestsPerSecond });
-  let acoustid: { key: string; source: FingerprintSource } | null = null;
-  const fingerprints = async (): Promise<FingerprintSource | null> => {
+  let acoustid: { key: string; services: AcoustIdServices } | null = null;
+  /** The AcoustID client and fingerprint source, rebuilt when either key changes (D46, D79). */
+  const acoustidServices = async (): Promise<AcoustIdServices | null> => {
     const { apiKey, userKey } = await creds.get("acoustid");
     if (!apiKey) return null;
-    // Rebuilt when either key changes; the user key is sent with each request (D79).
     const keys = `${apiKey}\n${userKey ?? ""}`;
     if (acoustid?.key !== keys) {
+      const client = new AcoustIdClient({
+        apiKey,
+        userKey,
+        clientVersion: VERSION,
+        cache: snaps,
+        http: { userAgent: USER_AGENT, limiter: acoustidLimiter },
+      });
       acoustid = {
         key: keys,
-        source: createAcoustIdSource({
-          db,
-          musicDir: config.musicDir,
-          inboxDir: config.inboxDir,
-          logger,
-          minScore: () => settings.providers.acoustid.minScore,
-          acoustid: new AcoustIdClient({
-            apiKey,
-            userKey,
-            cache: snaps,
-            http: { userAgent: USER_AGENT, limiter: acoustidLimiter },
+        services: {
+          client,
+          source: createAcoustIdSource({
+            db,
+            musicDir: config.musicDir,
+            inboxDir: config.inboxDir,
+            logger,
+            minScore: () => settings.providers.acoustid.minScore,
+            acoustid: client,
           }),
-        }),
+        },
       };
     }
-    return acoustid.source;
+    return acoustid.services;
   };
+  const fingerprints = async (): Promise<FingerprintSource | null> => (await acoustidServices())?.source ?? null;
   // YouTube evidence (§9.5, D55): built again whenever the key changes, like AcoustID.
   const youtubeLimiter = new RateLimiter({ requests: 5, perMs: 1000 });
   let youtube: { key: string; client: YouTubeClient } | null = null;
@@ -210,6 +217,7 @@ async function main() {
     },
   });
   registerFingerprintJob(queue, { db, queue, fingerprints });
+  registerAcoustIdSubmitJobs(queue, { db, queue, acoustid: acoustidServices });
   registerIdentifyJob(queue, {
     db,
     fingerprints,

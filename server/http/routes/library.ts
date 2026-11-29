@@ -6,6 +6,7 @@ import type {
   CoverProposalDto,
   CurrentCoverDto,
   EditionDto,
+  FingerprintSubmissionDto,
   FolderTreeDto,
   IdentificationDto,
   JobDto,
@@ -51,6 +52,9 @@ import {
 } from "../../jobs/propose.ts";
 import { getSearchTerms, searchTermsSchema, setSearchTerms } from "../../db/repo/search_terms.ts";
 import { enqueueFingerprint, fingerprintDedupeKey, NO_ACOUSTID_KEY } from "../../jobs/fingerprint.ts";
+import { enqueueSubmit, recordingOf, submitDedupeKey } from "../../jobs/acoustid_submit.ts";
+import { submissionsFor } from "../../db/repo/acoustid_submissions.ts";
+import { USER_KEY_MISSING } from "../../providers/acoustid.ts";
 import { mbidSchema } from "../../providers/musicbrainz/schema.ts";
 import { getEvidenceLink, removeEvidenceLink, setEvidenceLink } from "../../db/repo/evidence.ts";
 import { canonicalUrl, isYouTubeHost, parseYouTubeUrl } from "../../providers/youtube.ts";
@@ -184,7 +188,7 @@ const listQuery = z.object({
 export const MAX_BULK = 500;
 
 const bulkBody = z.object({
-  action: z.enum(["identify", "write", "fingerprint"]),
+  action: z.enum(["identify", "write", "fingerprint", "submit_fingerprints"]),
   ids: z.array(z.number().int().positive()).min(1).max(MAX_BULK).optional(),
   view: z.object({
     root: z.enum(["inbox", "library"]),
@@ -206,11 +210,11 @@ const BULK_STATE_REASON: Record<string, string> = {
 function liveJobs(db: Db): LibrarySummary["jobs"] {
   const rows = db.prepare(
     `SELECT kind, count(*) AS n FROM job WHERE state IN ('queued', 'running')
-       AND kind IN ('identify', 'write', 'fingerprint')
+       AND kind IN ('identify', 'write', 'fingerprint', 'acoustid_submit')
      GROUP BY kind`,
   ).all() as { kind: string; n: number }[];
   const n = (k: string) => rows.find((r) => r.kind === k)?.n ?? 0;
-  return { identify: n("identify"), write: n("write"), fingerprint: n("fingerprint") };
+  return { identify: n("identify"), write: n("write"), fingerprint: n("fingerprint"), submit: n("acoustid_submit") };
 }
 
 /** A release's name for a message: its album, a single's title, or its folder. */
@@ -282,6 +286,8 @@ export interface LibraryRouteDeps {
   musicDir?: string;
   /** Whether an AcoustID key is set now, for fingerprinting on demand (D80). */
   fingerprints?: () => Promise<boolean>;
+  /** Whether the user's own AcoustID key is set too, for submitting fingerprints (D81). */
+  acoustidUserKey?: () => Promise<boolean>;
   /** Provider links a proposal can start from (§10.4, D51); null = MusicBrainz releases only. */
   sources?: {
     providerFor(url: URL): string | undefined;
@@ -326,6 +332,20 @@ export function libraryRoutes(deps: LibraryRouteDeps) {
       : queue.live(fingerprintDedupeKey(id))
       ? "already being fingerprinted"
       : null;
+  /** Why fingerprints cannot be submitted at all now (a key missing); null when they can. */
+  const submitReady = async (): Promise<string | null> =>
+    !(deps.fingerprints && await deps.fingerprints())
+      ? NO_ACOUSTID_KEY
+      : !(deps.acoustidUserKey && await deps.acoustidUserKey())
+      ? USER_KEY_MISSING
+      : null;
+  const NO_RECORDINGS = "no file's tags carry a MusicBrainz recording ID yet: write the release first";
+  const submitBlocker = (id: number): string | null => {
+    const r = getRelease(db, id);
+    if (!r) return "not found";
+    if (queue.live(submitDedupeKey(id))) return "already being submitted";
+    return r.files.some((f) => !f.readError && recordingOf(f.tags)) ? null : NO_RECORDINGS;
+  };
   const identifyBlocker = (id: number): string | null =>
     db.prepare("SELECT 1 FROM candidate WHERE id = ?").get(id) ? null : "not found";
   /** Why a release's changes cannot be written in bulk now; null when they can. */
@@ -391,6 +411,10 @@ export function libraryRoutes(deps: LibraryRouteDeps) {
       if (action === "fingerprint" && !(deps.fingerprints && await deps.fingerprints())) {
         return c.json({ error: NO_ACOUSTID_KEY }, 409);
       }
+      if (action === "submit_fingerprints") {
+        const missing = await submitReady();
+        if (missing) return c.json({ error: missing }, 409);
+      }
       refreshSummaries(db, deps.naming?.());
       const ids = given ?? releaseIds(
         db,
@@ -407,6 +431,8 @@ export function libraryRoutes(deps: LibraryRouteDeps) {
           ? identifyBlocker(id)
           : action === "fingerprint"
           ? fingerprintBlocker(id)
+          : action === "submit_fingerprints"
+          ? submitBlocker(id)
           : writeReady(id);
         if (reason) {
           skipped.push({ id, name: releaseName(db, id), reason });
@@ -414,6 +440,7 @@ export function libraryRoutes(deps: LibraryRouteDeps) {
         }
         if (action === "identify") enqueueIdentify(queue, [id]);
         else if (action === "fingerprint") enqueueFingerprint(queue, id);
+        else if (action === "submit_fingerprints") enqueueSubmit(queue, id);
         else {
           const p = latestProposal(db, id)!;
           setProposalState(db, p.id, "approved", Date.now());
@@ -460,12 +487,31 @@ export function libraryRoutes(deps: LibraryRouteDeps) {
       const changes = releaseChanges(db, deps.naming?.(), [r.release.id]).get(r.release.id) ?? null;
       const fps = fingerprintStates(db, r.files.map((f) => f.id));
       const job = queue.lastWithKey(fingerprintDedupeKey(r.release.id));
+      const submitJob = queue.lastWithKey(submitDedupeKey(r.release.id));
+      const latest = new Map<number, FingerprintSubmissionDto>();
+      for (const s of submissionsFor(db, r.release.id)) {
+        if (!latest.has(s.fileId)) {
+          latest.set(s.fileId, {
+            fileId: s.fileId,
+            recordingMbid: s.recordingMbid,
+            status: s.status,
+            acoustidId: s.acoustidId,
+            submittedAt: s.submittedAt,
+          });
+        }
+      }
       const body: ReleaseDetail = {
         release: { ...r.release, changes },
         files: r.files.map((f) => toFileDto(f, fps.get(f.id))),
         fingerprint: {
           available: deps.fingerprints ? await deps.fingerprints() : false,
           job: job ? (toJobDto(job) as ReleaseDetail["fingerprint"]["job"]) : null,
+          submit: {
+            available: await submitReady() === null,
+            eligible: r.files.filter((f) => !f.readError && recordingOf(f.tags)).length,
+            job: submitJob ? (toJobDto(submitJob) as ReleaseDetail["fingerprint"]["submit"]["job"]) : null,
+            submissions: [...latest.values()],
+          },
         },
       };
       return c.json(body);
@@ -511,6 +557,16 @@ export function libraryRoutes(deps: LibraryRouteDeps) {
       return c.json(toJobDto(enqueueIdentify(queue, [id])[0]), 202);
     })
     // Identification only reads stored tags and calls MusicBrainz, so read-only mode allows it.
+    // Submit fingerprints (D81): only on the user's request, after a confirmation in the UI.
+    .post("/releases/:id{[0-9]+}/acoustid/submit", async (c) => {
+      const id = Number(c.req.param("id"));
+      if (!identificationState(db, id)) return c.json({ error: "not found" }, 404);
+      const missing = await submitReady();
+      if (missing) return c.json({ error: missing }, 409);
+      const blocked = submitBlocker(id);
+      if (blocked === NO_RECORDINGS) return c.json({ error: `Nothing to submit: ${NO_RECORDINGS}` }, 409);
+      return c.json(toJobDto(enqueueSubmit(queue, id)), 202);
+    })
     // Fingerprint now (D80): every file fingerprinted and looked up on AcoustID, then the proposal built again.
     .post("/releases/:id{[0-9]+}/fingerprint", async (c) => {
       const id = Number(c.req.param("id"));

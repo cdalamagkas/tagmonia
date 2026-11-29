@@ -22,7 +22,9 @@ const POLL_MS = 1500;
 /** A job for this release is queued or running: keep polling. */
 export function isLive(s: ReleaseState & { detail?: Pick<ReleaseDetail, "fingerprint"> }): boolean {
   const fp = s.detail?.fingerprint.job?.state;
-  return fp === "queued" || fp === "running" || !!s.identification.job || s.identification.status === "identifying" ||
+  const sub = s.detail?.fingerprint.submit.job?.state;
+  return fp === "queued" || fp === "running" || sub === "queued" || sub === "running" || !!s.identification.job ||
+    s.identification.status === "identifying" ||
     !!s.proposal.job ||
     !!s.history.job || s.submission?.state === "checking" || s.submission?.state === "verifying" ||
     !!s.submission?.followUps?.checking;

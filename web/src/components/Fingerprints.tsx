@@ -1,20 +1,24 @@
 /**
- * Fingerprints (D80), on the Files tab: how many files have been fingerprinted and are known to AcoustID, and a
- * button to fingerprint them now. Identification fingerprints only when tags and text search are not enough, so a
- * well-tagged release usually never was.
+ * Fingerprints (D80, D81), on the Files tab: how many files have been fingerprinted and are known to AcoustID, a
+ * button to fingerprint them now, and one to submit their fingerprints to AcoustID with the MusicBrainz recording IDs
+ * their tags carry, after a confirmation. Identification fingerprints only when tags and text search are not enough,
+ * so a well-tagged release usually never was.
  */
-import type { LibraryFileDto, ReleaseDetail } from "../../../shared/types.ts";
+import { useState } from "preact/hooks";
+import type { FingerprintSubmissionDto, LibraryFileDto, ReleaseDetail } from "../../../shared/types.ts";
 import { when } from "../format.ts";
 import { onLinkClick } from "../router.ts";
 
 export function Fingerprints(
-  { fingerprint, files, busy, onFingerprint }: {
+  { fingerprint, files, busy, onFingerprint, onSubmit }: {
     fingerprint: ReleaseDetail["fingerprint"];
     files: LibraryFileDto[];
     busy: boolean;
     onFingerprint: () => void;
+    onSubmit: () => void;
   },
 ) {
+  const [confirm, setConfirm] = useState(false);
   const readable = files.filter((f) => !f.readError);
   const fingerprinted = readable.filter((f) => f.fingerprinted).length;
   const known = readable.filter((f) => f.acoustidId || f.tags.acoustid_id).length;
@@ -59,15 +63,125 @@ export function Fingerprints(
             <a href="/settings/providers#acoustid" onClick={onLinkClick}>Settings → Providers</a>.
           </p>
         )}
+      {fingerprint.available && (
+        <Submit
+          submit={fingerprint.submit}
+          busy={busy}
+          confirm={confirm}
+          setConfirm={setConfirm}
+          onSubmit={() => {
+            setConfirm(false);
+            onSubmit();
+          }}
+        />
+      )}
     </section>
   );
 }
 
+/** Counts of the files' latest submissions by AcoustID's status: "6 imported, 2 pending". */
+export function submissionSummary(subs: FingerprintSubmissionDto[]): string {
+  const by = new Map<string, number>();
+  for (const s of subs) by.set(s.status, (by.get(s.status) ?? 0) + 1);
+  return [...by].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([s, n]) => `${n} ${s}`).join(", ");
+}
+
+function Submit(
+  { submit, busy, confirm, setConfirm, onSubmit }: {
+    submit: ReleaseDetail["fingerprint"]["submit"];
+    busy: boolean;
+    confirm: boolean;
+    setConfirm: (v: boolean) => void;
+    onSubmit: () => void;
+  },
+) {
+  const job = submit.job;
+  const running = job?.state === "queued" || job?.state === "running";
+  const r = job?.state === "done" ? job.result : null;
+  return (
+    <div class="tm-submit-fingerprints">
+      <h3>Submit to AcoustID</h3>
+      <p class="tm-muted tm-small-note">
+        Help AcoustID recognise this music: send the fingerprints with the MusicBrainz recording IDs your files' tags
+        carry, under your AcoustID account. Fingerprints AcoustID already links to the same recording are skipped.
+      </p>
+      {submit.submissions.length > 0 && (
+        <p class="tm-small-note">
+          Submitted: {submissionSummary(submit.submissions)}
+          {submit.submissions.some((s) => s.status === "pending") && (
+            <span class="tm-muted">(AcoustID imports them in the background, usually within minutes)</span>
+          )}
+        </p>
+      )}
+      {running && <p class="tm-muted" role="status">Submitting…</p>}
+      {r && (
+        <p class="tm-muted tm-small-note">
+          Last time: {r.submitted} sent
+          {r.refused ? `, ${r.refused} not taken by AcoustID` : ""}
+          {r.linked ? `, ${r.linked} already on AcoustID` : ""}
+          {r.already ? `, ${r.already} sent before` : ""}
+          {r.unfingerprinted ? `, ${r.unfingerprinted} could not be fingerprinted` : ""}.
+        </p>
+      )}
+      {!running && job?.state === "failed" && <p class="tm-error" role="alert">{job.error}</p>}
+      {!submit.available
+        ? (
+          <p class="tm-muted tm-small-note">
+            To submit, add your AcoustID user API key under{" "}
+            <a href="/settings/providers#acoustid" onClick={onLinkClick}>Settings → Providers</a>.
+          </p>
+        )
+        : submit.eligible === 0
+        ? (
+          <p class="tm-muted tm-small-note">
+            Nothing to submit yet: no file's tags carry a MusicBrainz recording ID. Write the release first.
+          </p>
+        )
+        : confirm
+        ? (
+          <div class="tm-bulk-confirm" role="alertdialog" aria-label="Submit fingerprints">
+            <p>
+              Send the fingerprints of up to <strong>{submit.eligible}</strong> file{submit.eligible === 1 ? "" : "s"}
+              {" "}
+              to AcoustID, each with its MusicBrainz recording ID? What you submit becomes part of AcoustID's public
+              database.
+            </p>
+            <button type="button" class="tm-button tm-small" disabled={busy} onClick={onSubmit}>Submit</button>{" "}
+            <button
+              type="button"
+              class="tm-button tm-secondary tm-small"
+              onClick={() => setConfirm(false)}
+            >
+              Cancel
+            </button>
+          </div>
+        )
+        : (
+          <button
+            type="button"
+            class="tm-button tm-secondary tm-small"
+            disabled={busy || running}
+            onClick={() => setConfirm(true)}
+          >
+            Submit fingerprints
+          </button>
+        )}
+    </div>
+  );
+}
+
 /** The file's AcoustID: what the files say, else what fingerprinting found; linked to acoustid.org. */
-export function AcoustIdCell({ file }: { file: LibraryFileDto }) {
-  const id = file.tags.acoustid_id ?? file.acoustidId;
+export function AcoustIdCell(
+  { file, submission }: { file: LibraryFileDto; submission?: FingerprintSubmissionDto },
+) {
+  const id = file.tags.acoustid_id ?? file.acoustidId ?? submission?.acoustidId ?? null;
+  const badge = submission && submission.status !== "imported" && (
+    <span class="tm-badge tm-inline" title={`Submitted to AcoustID: ${submission.status}`}>
+      {submission.status === "pending" ? "submitted" : submission.status}
+    </span>
+  );
   if (!id) {
-    return <span class="tm-muted">{file.fingerprinted ? "unknown" : "–"}</span>;
+    return badge || <span class="tm-muted">{file.fingerprinted ? "unknown" : "–"}</span>;
   }
   return (
     <a

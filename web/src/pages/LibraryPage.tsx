@@ -33,6 +33,7 @@ export function LibraryPage() {
   /** Bulk actions (D75): the ticked releases, or everything the view shows. */
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [allInView, setAllInView] = useState(false);
+  const [confirmSubmit, setConfirmSubmit] = useState(false);
   const [confirmWrite, setConfirmWrite] = useState(false);
   const [bulkResult, setBulkResult] = useState<{ action: BulkRequest["action"]; res: BulkResponse } | null>(null);
   const [bulkBusy, setBulkBusy] = useState(false);
@@ -80,6 +81,7 @@ export function LibraryPage() {
     setSelected(new Set());
     setAllInView(false);
     setConfirmWrite(false);
+    setConfirmSubmit(false);
   }, [view]);
 
   // Typing searches after a pause.
@@ -94,7 +96,7 @@ export function LibraryPage() {
   const lastInboxScan = useRef<number | null | undefined>(undefined);
   useEffect(() => {
     const active = scanActive(summary) || inboxScanActive(summary) ||
-      !!(summary && summary.jobs.identify + summary.jobs.write + summary.jobs.fingerprint > 0);
+      !!(summary && summary.jobs.identify + summary.jobs.write + summary.jobs.fingerprint + summary.jobs.submit > 0);
     const inboxScan = summary?.inbox?.lastScan?.finishedAt ?? null;
     const inboxChanged = lastInboxScan.current !== undefined && inboxScan !== lastInboxScan.current;
     if (summary) lastInboxScan.current = inboxScan;
@@ -125,6 +127,7 @@ export function LibraryPage() {
   const runBulk = async (action: BulkRequest["action"]) => {
     setBulkBusy(true);
     setConfirmWrite(false);
+    setConfirmSubmit(false);
     try {
       const res = await api.bulk(
         allInView
@@ -187,7 +190,7 @@ export function LibraryPage() {
             </p>
           )}
           {summary && <MusicServerStatus summary={summary} />}
-          {jobs && jobs.identify + jobs.write + jobs.fingerprint > 0 && (
+          {jobs && jobs.identify + jobs.write + jobs.fingerprint + jobs.submit > 0 && (
             <p class="tm-muted tm-small-note" role="status">
               {[
                 jobs.identify ? `Identifying ${jobs.identify} release${jobs.identify === 1 ? "" : "s"}…` : "",
@@ -195,6 +198,7 @@ export function LibraryPage() {
                 jobs.fingerprint
                   ? `Fingerprinting ${jobs.fingerprint} release${jobs.fingerprint === 1 ? "" : "s"}…`
                   : "",
+                jobs.submit ? `Submitting fingerprints of ${jobs.submit} release${jobs.submit === 1 ? "" : "s"}…` : "",
               ].filter(Boolean).join(" · ")}
             </p>
           )}
@@ -277,7 +281,12 @@ export function LibraryPage() {
               <p>
                 {bulkResult.res.queued
                   ? `${
-                    ({ write: "Writing", identify: "Identifying", fingerprint: "Fingerprinting" })[bulkResult.action]
+                    ({
+                      write: "Writing",
+                      identify: "Identifying",
+                      fingerprint: "Fingerprinting",
+                      submit_fingerprints: "Submitting the fingerprints of",
+                    })[bulkResult.action]
                   } ${bulkResult.res.queued} release${
                     bulkResult.res.queued === 1 ? "" : "s"
                   }; each shows its progress and History on its page.`
@@ -328,10 +337,25 @@ export function LibraryPage() {
               </button>
               <button
                 type="button"
+                class="tm-button tm-secondary tm-small"
+                disabled={bulkBusy}
+                title="Send the fingerprints of files whose tags carry a MusicBrainz recording ID to AcoustID"
+                onClick={() => {
+                  setConfirmWrite(false);
+                  setConfirmSubmit(true);
+                }}
+              >
+                Submit fingerprints
+              </button>
+              <button
+                type="button"
                 class="tm-button tm-small"
                 disabled={bulkBusy || !!summary?.readOnly}
                 title={summary?.readOnly ? "Read-only mode: nothing is written" : undefined}
-                onClick={() => setConfirmWrite(true)}
+                onClick={() => {
+                  setConfirmSubmit(false);
+                  setConfirmWrite(true);
+                }}
               >
                 Write ready changes
               </button>
@@ -345,6 +369,31 @@ export function LibraryPage() {
               >
                 Clear
               </button>
+              {confirmSubmit && (
+                <div class="tm-bulk-confirm" role="alertdialog" aria-label="Submit fingerprints">
+                  <p>
+                    Send the fingerprints of up to <strong>{chosen}</strong> release{chosen === 1 ? "" : "s"}{" "}
+                    to AcoustID, each file with the MusicBrainz recording ID its tags carry, under your AcoustID
+                    account? Releases not written yet are left out, and fingerprints AcoustID already links to the same
+                    recording are skipped. What you submit becomes part of AcoustID's public database.
+                  </p>
+                  <button
+                    type="button"
+                    class="tm-button tm-small"
+                    disabled={bulkBusy}
+                    onClick={() => runBulk("submit_fingerprints")}
+                  >
+                    Submit
+                  </button>{" "}
+                  <button
+                    type="button"
+                    class="tm-button tm-secondary tm-small"
+                    onClick={() => setConfirmSubmit(false)}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              )}
               {confirmWrite && (
                 <div class="tm-bulk-confirm" role="alertdialog" aria-label="Write ready changes">
                   <p>

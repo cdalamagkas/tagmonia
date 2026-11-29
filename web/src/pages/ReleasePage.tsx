@@ -5,7 +5,12 @@
  */
 import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
-import type { CurrentCoverDto, LibraryFileDto, ReleaseChangesDto } from "../../../shared/types.ts";
+import type {
+  CurrentCoverDto,
+  FingerprintSubmissionDto,
+  LibraryFileDto,
+  ReleaseChangesDto,
+} from "../../../shared/types.ts";
 import { api } from "../api.ts";
 import { bytes, duration, folderLabel, METHOD_LABELS, RELEASE_FIELDS, tagValue } from "../format.ts";
 import { onLinkClick } from "../router.ts";
@@ -85,7 +90,7 @@ function FileTags({ file }: { file: LibraryFileDto }) {
 }
 
 /** The Files tab: tags shared by the release's files, then each file, expandable to all its tags. */
-function FilesTab({ files }: { files: LibraryFileDto[] }) {
+function FilesTab({ files, submissions }: { files: LibraryFileDto[]; submissions: FingerprintSubmissionDto[] }) {
   const [open, setOpen] = useState<number | null>(null);
   const multiDisc = new Set(files.map((f) => f.tags.discnumber ?? 1)).size > 1;
   const tags = releaseTags(files);
@@ -148,7 +153,7 @@ function FilesTab({ files }: { files: LibraryFileDto[] }) {
                   <td class="tm-num">{duration(f.durationMs)}</td>
                   <td>{f.format ?? "–"}</td>
                   <td onClick={(e) => e.stopPropagation()}>
-                    <AcoustIdCell file={f} />
+                    <AcoustIdCell file={f} submission={submissions.find((s) => s.fileId === f.id)} />
                   </td>
                 </tr>
                 {open === f.id && (
@@ -475,8 +480,9 @@ export function ReleasePage({ id }: { id: number }) {
               files={files}
               busy={busy}
               onFingerprint={() => act(() => api.fingerprint(id))}
+              onSubmit={() => act(() => api.submitFingerprints(id))}
             />
-            <FilesTab files={files} />
+            <FilesTab files={files} submissions={data.detail.fingerprint.submit.submissions} />
           </>
         )}
         {tab === "history" && (

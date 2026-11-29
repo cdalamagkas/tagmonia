@@ -53,7 +53,8 @@ export function registerFingerprintJob(queue: JobQueue, deps: FingerprintJobDeps
       durationMs: f.durationMs,
     }));
     try {
-      await source.lookup(files, signal);
+      // The user asked now: what AcoustID knows now, not a cached answer.
+      await source.lookup(files, signal, { fresh: true });
     } catch (e) {
       if (e instanceof AcoustIdKeyError) throw new PermanentJobError(e.message);
       throw e;
