@@ -83,6 +83,13 @@ export function percent(v: number | null): string {
 export { RELEASE_FIELDS } from "../../shared/changes.ts";
 
 /** A release folder as shown: an inbox album's "@inbox/…" (D58) reads "Inbox / …", the library root "/". */
+/** Where a release's folder is, as a path from the library or the inbox: "Library / Rock / Album". */
+export function locationLabel(folder: string): string {
+  const inInbox = folder === "@inbox" || folder.startsWith("@inbox/");
+  const rest = inInbox ? folder.slice("@inbox".length).replace(/^\//, "") : folder;
+  return [inInbox ? "Inbox" : "Library", ...rest.split("/").filter(Boolean)].join(" / ");
+}
+
 export function folderLabel(folder: string): string {
   if (folder === "@inbox") return "Inbox";
   if (folder.startsWith("@inbox/")) return `Inbox / ${folder.slice("@inbox/".length)}`;
