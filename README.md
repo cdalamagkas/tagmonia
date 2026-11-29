@@ -48,7 +48,7 @@ MusicBrainz does not have yet can be tagged from another source and added to Mus
 **Review**
 
 - Proposes tags the way Picard writes them, including classical credits (composer, conductor, performers, work and
-  movement) and MusicBrainz genres.
+  movement), MusicBrainz genres, and each file's AcoustID ID when its fingerprint was looked up.
 - For every field: what the files hold now, what is proposed, and where it comes from. Accept, keep, edit, or lock a
   field so it never changes on this album, this track or any album.
 - Fills what MusicBrainz lacks from the same release on Deezer, iTunes and Discogs, and on Tidal and Spotify if you set

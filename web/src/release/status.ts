@@ -25,6 +25,7 @@ export const SOURCE_NAMES: Record<string, string> = {
   discogs: "Discogs",
   bandcamp: "Bandcamp",
   youtube: "YouTube",
+  acoustid: "AcoustID",
   user: "your search terms",
 };
 

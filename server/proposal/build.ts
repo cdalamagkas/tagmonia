@@ -53,6 +53,11 @@ export interface BuildInput {
   locks: FieldLock[];
   /** From mergeProviders: per release field, or `${trackId}:${field}` (D48). Absent = MusicBrainz alone. */
   provenance?: Map<string, FieldProvenance>;
+  /**
+   * Each file's AcoustID ID, as fingerprinting found it (D78): proposed as `acoustid_id`, as Picard writes it. It
+   * belongs to the file's audio, not to the release, so it is the same whichever release is chosen.
+   */
+  acoustidIds?: Map<number, string>;
 }
 
 export interface BuildResult {
@@ -106,6 +111,25 @@ export function buildFieldProposals(input: BuildInput): BuildResult {
         sources,
         origin: prov?.origin ?? "musicbrainz",
         conflict: prov?.conflict ?? false,
+      });
+    }
+    const acoustid = input.acoustidIds?.get(file.id);
+    if (acoustid) {
+      const current = file.tags.acoustid_id;
+      fields.push({
+        fileId: file.id,
+        field: "acoustid_id",
+        current: current ?? null,
+        proposed: acoustid,
+        status: current === undefined
+          ? "added"
+          : valuesAgree("acoustid_id", current, acoustid)
+          ? "unchanged"
+          : "changed",
+        locked: isLocked(input.locks, input.candidateId, file.id, "acoustid_id"),
+        sources: [{ provider: "acoustid", value: acoustid, snapshotId: null, agreesWithProposed: true }],
+        origin: "acoustid",
+        conflict: false,
       });
     }
   }

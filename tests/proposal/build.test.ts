@@ -95,3 +95,38 @@ Deno.test("locks apply per file, per release and globally (§10.3 rule 1)", () =
   assertEquals(locked(1, "album"), false, "a lock on another release does not apply");
   assertEquals([locked(1, "tracknumber"), locked(2, "tracknumber")], [true, true]);
 });
+
+Deno.test("each file's AcoustID ID is proposed as acoustid_id, from AcoustID, like Picard (D78)", () => {
+  const r = buildFieldProposals({
+    candidateId: 7,
+    files: [
+      { id: 1, tags: { title: "Uno" } },
+      { id: 2, tags: { acoustid_id: "aaaaaaaa-0000-4000-8000-000000000002" } },
+      { id: 3, tags: { acoustid_id: "old" } },
+      { id: 4, tags: {} },
+    ],
+    mapping: [{ fileId: 1, trackId: "t1" }, { fileId: 2, trackId: "t2" }, { fileId: 3, trackId: "t2" }],
+    proposed,
+    snapshotId: 9,
+    locks: [{ scope: "file", target: "3", field: "acoustid_id" }],
+    acoustidIds: new Map([
+      [1, "aaaaaaaa-0000-4000-8000-000000000001"],
+      [2, "aaaaaaaa-0000-4000-8000-000000000002"],
+      [3, "aaaaaaaa-0000-4000-8000-000000000003"],
+      [4, "aaaaaaaa-0000-4000-8000-000000000004"],
+    ]),
+  });
+  const row = (id: number) => r.fields.find((f) => f.fileId === id && f.field === "acoustid_id");
+  assertEquals(
+    [row(1)?.status, row(1)?.origin, row(1)?.sources[0].provider],
+    ["added", "acoustid", "acoustid"],
+  );
+  assertEquals(row(2)?.status, "unchanged");
+  assertEquals([row(3)?.status, row(3)?.locked], ["changed", true]);
+  assertEquals(row(4), undefined, "an unmapped file is left alone");
+  assertEquals(
+    build().fields.some((f) => f.field === "acoustid_id"),
+    false,
+    "no fingerprint, nothing proposed: the file keeps what it has",
+  );
+});
