@@ -53,7 +53,7 @@ export type ActionId =
   | "identify" // identify again
   | "undo" // undo the latest write
   | "match" // open the Match tab
-  | "resolve" // open the Tags tab at the conflicts
+  | "resolve" // open the Changes tab at the conflicts
   | "submission" // open the Add to MusicBrainz panel
   | "editor" // open MusicBrainz's release editor (the submission is ready)
   | "retry"; // check MusicBrainz again after a failed submission check
@@ -250,14 +250,15 @@ function statusOf(s: ReleaseState): ReleaseStatus {
       return {
         tone: "neutral",
         sentence: ident.status === "changed" ? "The files changed; not identified again yet" : "Not identified yet",
-        primary: { id: "identify", label: "Identify" },
+        // The header's Identify button is the action (D82).
+        primary: null,
         secondary: [],
       };
     case "error":
       return {
         tone: "error",
         sentence: `Identification failed${ident.error ? `: ${ident.error}` : ""}`,
-        primary: { id: "identify", label: "Identify again" },
+        primary: null,
         secondary: [],
       };
     case "no_match":

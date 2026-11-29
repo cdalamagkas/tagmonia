@@ -1502,12 +1502,23 @@ textarea.tm-ignore {
     margin-bottom: 6px;
   }
 }
-.tm-submit-fingerprints {
-  margin-top: 16px;
-  padding-top: 12px;
-  border-top: 1px solid var(--tm-rule);
+/* The Files tab's AcoustID line (D82) */
+.tm-acoustid-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  align-items: center;
+  margin: 0 0 10px;
 }
-.tm-submit-fingerprints h3 {
-  margin: 0 0 4px;
-  font-size: 1rem;
+.tm-acoustid-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.tm-acoustid-line > .tm-error {
+  flex-basis: 100%;
+}
+/* The release header's Identify button, top right (D82) */
+.tm-release-header-actions {
+  margin-left: auto;
 }

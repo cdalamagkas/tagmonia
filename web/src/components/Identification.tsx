@@ -337,7 +337,7 @@ function SearchTermsForm(
                 </button>
               )
           )}
-          {usedAsTags && <span class="tm-muted">The Tags tab holds your terms as tags.</span>}
+          {usedAsTags && <span class="tm-muted">The Changes tab holds your terms as tags.</span>}
           {" · "}
           <button type="button" class="tm-linklike tm-small-link" disabled={off} onClick={() => act(onClear)}>
             Forget these terms
@@ -606,16 +606,6 @@ export function Identification(
                 </>
               )}
             </p>
-          </div>
-          <div class="tm-actions">
-            <button
-              type="button"
-              class="tm-button tm-secondary"
-              onClick={() => run(() => api.identify(releaseId, {}))}
-              disabled={busy}
-            >
-              {busy ? "Identifying…" : "Identify again"}
-            </button>
           </div>
         </div>
 
