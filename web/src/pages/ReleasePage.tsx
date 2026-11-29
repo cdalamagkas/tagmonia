@@ -487,6 +487,7 @@ export function ReleasePage({ id }: { id: number }) {
             evidence={data.proposal.evidence}
             proposeError={data.proposal.proposeError}
             files={files}
+            fingerprintAvailable={data.detail.fingerprint.available}
             onReload={reload}
             onChoose={(releaseMbid) => propose({ releaseMbid })}
             onChooseProvider={(providerUrl) => propose({ providerUrl })}

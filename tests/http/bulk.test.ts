@@ -258,3 +258,34 @@ Deno.test("Check now: only while a submission waits for AcoustID (D81)", async (
     await t.cleanup();
   }
 });
+
+Deno.test("Find by fingerprint: needs an AcoustID key, never joins a run already queued (D83)", async () => {
+  {
+    const { t, auth, ids } = await app();
+    try {
+      const res = await t.request(`/api/library/releases/${ids.ready1}/identify`, {
+        method: "POST",
+        ...auth,
+        body: JSON.stringify({ byFingerprint: true }),
+      });
+      assertEquals(res.status, 409);
+    } finally {
+      await t.cleanup();
+    }
+  }
+  const { t, auth, ids, jobs } = await app(false, "app");
+  try {
+    const identify = (body: unknown) =>
+      t.request(`/api/library/releases/${ids.ready1}/identify`, {
+        method: "POST",
+        ...auth,
+        body: JSON.stringify(body),
+      });
+    assertEquals((await identify({ byFingerprint: true, releaseUrl: "x" })).status, 400, "one or the other");
+    assertEquals((await identify({ byFingerprint: true })).status, 202);
+    assertEquals(jobs("identify").map((p) => p.byFingerprint), [true]);
+    assertEquals((await identify({ byFingerprint: true })).status, 409, "a run is already queued");
+  } finally {
+    await t.cleanup();
+  }
+});
