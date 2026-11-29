@@ -24,7 +24,7 @@ const payloadSchema = z.object({
   candidateId: z.number().int().positive(),
   /** §8 order 5: a release the user chose. */
   releaseMbid: mbidSchema.optional(),
-  /** "Find by fingerprint" (D83): AcoustID always included, asked afresh. */
+  /** "Find by AcoustID fingerprint" (D83): AcoustID always included, asked afresh. */
   byFingerprint: z.boolean().optional(),
 });
 

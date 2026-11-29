@@ -264,7 +264,7 @@ export async function identify(
     result.methodsTried.push("fingerprint");
     let matches;
     try {
-      // "Find by fingerprint" asks AcoustID now rather than from the cache (D83).
+      // "Find by AcoustID fingerprint" asks AcoustID now rather than from the cache (D83).
       matches = await source.lookup(ev.files, signal, { fresh: !!opts.byFingerprint });
     } catch (e) {
       // A rejected key affects every candidate; report it and keep the other methods' results.
@@ -294,7 +294,7 @@ export async function identify(
   }
 
   await run();
-  // "Find by fingerprint" (D83): AcoustID even when an earlier method settled it, so its releases join the candidates.
+  // "Find by AcoustID fingerprint" (D83): AcoustID even when an earlier method settled it, so its releases join the candidates.
   if (opts.byFingerprint && fingerprints && ev.files.length && !result.methodsTried.includes("fingerprint")) {
     await fingerprintStep(fingerprints);
     settled();

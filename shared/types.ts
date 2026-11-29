@@ -387,7 +387,7 @@ export interface SearchTerms {
 export interface IdentifyRequest {
   /** §8 order 5: a MusicBrainz release URL (or bare MBID) the user chose. */
   releaseUrl?: string;
-  /** "Find by fingerprint" (D83): AcoustID always included, asked afresh. Not with releaseUrl. */
+  /** "Find by AcoustID fingerprint" (D83): AcoustID always included, asked afresh. Not with releaseUrl. */
   byFingerprint?: true;
 }
 

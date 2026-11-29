@@ -259,7 +259,7 @@ Deno.test("Check now: only while a submission waits for AcoustID (D81)", async (
   }
 });
 
-Deno.test("Find by fingerprint: needs an AcoustID key, never joins a run already queued (D83)", async () => {
+Deno.test("Find by AcoustID fingerprint: needs an AcoustID key, never joins a run already queued (D83)", async () => {
   {
     const { t, auth, ids } = await app();
     try {

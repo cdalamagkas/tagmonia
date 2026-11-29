@@ -43,7 +43,7 @@ MusicBrainz does not have yet can be tagged from another source and added to Mus
 - Identifies each release on MusicBrainz from existing MusicBrainz IDs, barcode or catalog number, a text search, and
   optional AcoustID fingerprints. Albums with missing tracks are recognised.
 - Similar editions are never picked silently: they are shown side by side to choose from. When nothing fits, search
-  with your own terms, find it by fingerprint, or paste a MusicBrainz link.
+  with your own terms, find it by AcoustID fingerprint, or paste a MusicBrainz link.
 
 **Review**
 

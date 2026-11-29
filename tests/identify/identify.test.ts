@@ -170,7 +170,7 @@ Deno.test("fingerprints are not computed when an earlier method is already confi
   assertEquals(fp.calls.length, 0);
 });
 
-Deno.test("Find by fingerprint: AcoustID even after a confident match, asked afresh, its releases joining (D83)", async () => {
+Deno.test("Find by AcoustID fingerprint: AcoustID even after a confident match, asked afresh, its releases joining (D83)", async () => {
   const other = variant(base, OTHER, { releaseGroup: crypto.randomUUID() });
   const mb = new FakeMb([base, other]);
   const opts: unknown[] = [];

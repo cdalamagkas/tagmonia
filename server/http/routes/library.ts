@@ -110,7 +110,7 @@ function toFileDto(f: StoredFile, fp?: { fingerprinted: boolean; acoustidId: str
 
 const identifyBody = z.object({
   releaseUrl: z.string().max(500).optional(),
-  /** "Find by fingerprint" (D83): AcoustID always included, asked afresh. */
+  /** "Find by AcoustID fingerprint" (D83): AcoustID always included, asked afresh. */
   byFingerprint: z.literal(true).optional(),
 }).strict().refine((b) => !(b.releaseUrl && b.byFingerprint), { message: "give a release link or byFingerprint" });
 const proposeBody = z.union([

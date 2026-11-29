@@ -537,7 +537,7 @@ export function Identification(
     onChooseProvider,
   }: {
     releaseId: number;
-    /** An AcoustID key is set, so "Find by fingerprint" can run (D83). */
+    /** An AcoustID key is set, so "Find by AcoustID fingerprint" can run (D83). */
     fingerprintAvailable: boolean;
     /** Loaded and kept live by the release page (D53). */
     data: IdentificationDto;
@@ -630,7 +630,7 @@ export function Identification(
                 : "Add an AcoustID key under Settings → Providers to find releases by fingerprint"}
               onClick={() => run(() => api.identify(releaseId, { byFingerprint: true }))}
             >
-              Find by fingerprint
+              Find by AcoustID fingerprint
             </button>
           </div>
         </div>
