@@ -457,6 +457,14 @@ Deno.test("times near now read as minutes or hours, past or to come", async () =
   assertEquals(relative(now - 2 * 3_600_000, now), "2 h ago");
 });
 
+Deno.test("a release's location reads as a path from the library or the inbox", async () => {
+  const { locationLabel } = await import("../../web/src/format.ts");
+  assertEquals(locationLabel("Rock/The Strokes/Is This It"), "Library / Rock / The Strokes / Is This It");
+  assertEquals(locationLabel(""), "Library");
+  assertEquals(locationLabel("@inbox/Download 1"), "Inbox / Download 1");
+  assertEquals(locationLabel("@inbox"), "Inbox");
+});
+
 Deno.test("the AcoustID line: what is under way or waiting, and the error to show (D82)", async () => {
   const { acoustidError, acoustidStatus } = await import("../../web/src/release/acoustid.ts");
   const now = 10_000_000;

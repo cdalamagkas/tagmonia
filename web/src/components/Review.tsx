@@ -21,7 +21,7 @@ import type {
   RenameProposalDto,
 } from "../../../shared/types.ts";
 import { api } from "../api.ts";
-import { folderLabel, tagValue } from "../format.ts";
+import { folderLabel, locationLabel, tagValue } from "../format.ts";
 import { FolderPicker } from "./FolderPicker.tsx";
 import { buildChanges, type ChangeItem, coverProposes, locksOf } from "../release/changes.ts";
 import { isOpen } from "../release/status.ts";
@@ -464,7 +464,9 @@ function RenameLine(
  * which only the template's album folder and file names apply. The move itself happens on Write.
  */
 function Destination(
-  { destination, moving, busy, onSet }: {
+  { folder, destination, moving, busy, onSet }: {
+    /** Where the album is now: its folder, relative to the library (or "@inbox/…"). */
+    folder: string;
     destination: string | null;
     /** The write renames or moves the files (there is a Files line above). */
     moving: boolean;
@@ -482,7 +484,8 @@ function Destination(
       {destination === null
         ? (
           <p class="tm-muted">
-            {moving ? "The folders come from the naming template. " : "The files stay where they are. "}
+            Now in <span class="tm-path">{locationLabel(folder)}</span>.{" "}
+            {moving ? "The folders come from the naming template. " : ""}
             {!picking && (
               <button
                 type="button"
@@ -607,8 +610,10 @@ function FieldTable({ rows, a }: { rows: ChangeItem[]; a: Actions }) {
  * the renaming or move the next write makes, and the folder chosen for the album (D57, D59).
  */
 export function Location(
-  { releaseId, proposal: p, destination, live, onReload }: {
+  { releaseId, folder, proposal: p, destination, live, onReload }: {
     releaseId: number;
+    /** The release's folder now (relative to the library, or "@inbox/…"). */
+    folder: string;
     proposal: ProposalDto | null;
     destination: string | null;
     live: boolean;
@@ -645,6 +650,7 @@ export function Location(
       )}
       {open && (
         <Destination
+          folder={folder}
           destination={destination}
           moving={!!p.rename?.include}
           busy={off}

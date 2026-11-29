@@ -497,6 +497,7 @@ export function ReleasePage({ id }: { id: number }) {
           <>
             <Location
               releaseId={id}
+              folder={data.detail.release.folder}
               proposal={p}
               destination={data.proposal.destination}
               live={live}
