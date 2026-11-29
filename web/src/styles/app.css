@@ -1502,3 +1502,12 @@ textarea.tm-ignore {
     margin-bottom: 6px;
   }
 }
+.tm-submit-fingerprints {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--tm-rule);
+}
+.tm-submit-fingerprints h3 {
+  margin: 0 0 4px;
+  font-size: 1rem;
+}

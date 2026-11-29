@@ -48,7 +48,7 @@ MusicBrainz does not have yet can be tagged from another source and added to Mus
 **Review**
 
 - Proposes tags the way Picard writes them, including classical credits (composer, conductor, performers, work and
-  movement), MusicBrainz genres, and each file's AcoustID ID. Fingerprint any release on demand (Files tab, or many at once from the library) to look its files up on AcoustID.
+  movement), MusicBrainz genres, and each file's AcoustID ID. Fingerprint any release on demand (Files tab, or many at once from the library) to look its files up on AcoustID, and submit the fingerprints of written releases to AcoustID with their MusicBrainz recording IDs, as Picard does.
 - For every field: what the files hold now, what is proposed, and where it comes from. Accept, keep, edit, or lock a
   field so it never changes on this album, this track or any album.
 - Fills what MusicBrainz lacks from the same release on Deezer, iTunes and Discogs, and on Tidal and Spotify if you set
@@ -75,7 +75,7 @@ MusicBrainz does not have yet can be tagged from another source and added to Mus
 **Library**
 
 - A folder tree beside the release list, with a status filter (changes ready, needs a choice, not identified, no
-  match, complete), sorting, and bulk actions: identify again, fingerprint, or write every release whose changes are ready.
+  match, complete), sorting, and bulk actions: identify again, fingerprint, submit fingerprints, or write every release whose changes are ready.
 - An inbox for new music: albums copied there are picked up by themselves, prepared, and move into the library when
   you write them.
 - Tells Jellyfin to re-read exactly the albums it changed.
@@ -332,18 +332,18 @@ Everything is stored in `/config/settings.json`.
 for its purpose, credentials and a **Test** button. Secrets are stored encrypted (AES-256-GCM) and never shown again
 once saved.
 
-| Provider    | Needs                                                                                                                                                                                                                            |
-| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| MusicBrainz | Nothing                                                                                                                                                                                                                          |
-| Deezer      | Nothing                                                                                                                                                                                                                          |
-| iTunes      | Nothing                                                                                                                                                                                                                          |
-| AcoustID    | Optional, for fingerprint identification: a free application key from <https://acoustid.org/new-application>, and your user API key from <https://acoustid.org/api-key>, which AcoustID requires for lookups from 1 January 2027 |
-| Discogs     | A consumer key and secret from discogs.com → Settings → Developers. Takes effect after a restart                                                                                                                                 |
-| Tidal       | Optional: a client ID and secret from an app at developer.tidal.com → Dashboard. Takes effect after a restart                                                                                                                    |
-| Spotify     | Optional: a client ID and secret from an app at developer.spotify.com → Dashboard (accepting Spotify's Developer Terms). Takes effect after a restart                                                                            |
-| YouTube     | Optional: an API key from Google Cloud: create a project, enable the **YouTube Data API v3**, then Credentials → Create credentials → API key                                                                                    |
-| Bandcamp    | Nothing, but off until you switch it on: Bandcamp has no official API, so Tagmonia reads its public album pages, and only from a link you give it                                                                                |
-| Jellyfin    | Optional: the server URL and an API key; see [Jellyfin](#jellyfin)                                                                                                                                                               |
+| Provider    | Needs                                                                                                                                                                                                                                                            |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| MusicBrainz | Nothing                                                                                                                                                                                                                                                          |
+| Deezer      | Nothing                                                                                                                                                                                                                                                          |
+| iTunes      | Nothing                                                                                                                                                                                                                                                          |
+| AcoustID    | Optional, for fingerprint identification: a free application key from <https://acoustid.org/new-application>, and your user API key from <https://acoustid.org/api-key>, which AcoustID requires for lookups from 1 January 2027 and for submitting fingerprints |
+| Discogs     | A consumer key and secret from discogs.com → Settings → Developers. Takes effect after a restart                                                                                                                                                                 |
+| Tidal       | Optional: a client ID and secret from an app at developer.tidal.com → Dashboard. Takes effect after a restart                                                                                                                                                    |
+| Spotify     | Optional: a client ID and secret from an app at developer.spotify.com → Dashboard (accepting Spotify's Developer Terms). Takes effect after a restart                                                                                                            |
+| YouTube     | Optional: an API key from Google Cloud: create a project, enable the **YouTube Data API v3**, then Credentials → Create credentials → API key                                                                                                                    |
+| Bandcamp    | Nothing, but off until you switch it on: Bandcamp has no official API, so Tagmonia reads its public album pages, and only from a link you give it                                                                                                                |
+| Jellyfin    | Optional: the server URL and an API key; see [Jellyfin](#jellyfin)                                                                                                                                                                                               |
 
 AcoustID (both keys) and Jellyfin credentials can also come from environment variables, which win over the app (see
 [Environment variables](#environment-variables)).

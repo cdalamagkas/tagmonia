@@ -15,6 +15,8 @@ import type { SnapshotCache } from "./snapshots.ts";
 
 export const PROVIDER_ID = "acoustid";
 export const LOOKUP_URL = "https://api.acoustid.org/v2/lookup";
+export const SUBMIT_URL = "https://api.acoustid.org/v2/submit";
+export const STATUS_URL = "https://api.acoustid.org/v2/submission_status";
 /** Recording MBIDs and, nested in each, the MBIDs of releases containing it. */
 export const META = "recordings+releaseids";
 const TTL_MS = 30 * 86_400_000;
@@ -40,6 +42,33 @@ const errorSchema = z.object({
 
 export type AcoustIdResult = z.infer<typeof lookupSchema>["results"][number];
 
+/** /v2/submit and /v2/submission_status answers (D81, checked 2026-11-29 on acoustid.org/webservice). */
+const submissionsSchema = z.object({
+  status: z.literal("ok"),
+  submissions: z.array(z.looseObject({
+    index: z.number().int().optional(),
+    id: z.number().int(),
+    status: z.string(),
+    result: z.looseObject({ id: z.string() }).optional(),
+  })),
+});
+
+/** One fingerprint to submit, with the MusicBrainz recording it is of (D81). */
+export interface FingerprintSubmission {
+  fingerprint: string;
+  durationSec: number;
+  recordingMbid: string;
+  fileFormat?: string | null;
+  bitrateKbps?: number | null;
+}
+
+export interface SubmissionState {
+  id: number;
+  status: string;
+  /** The AcoustID ID, once imported. */
+  acoustidId: string | null;
+}
+
 export const USER_KEY_HEADER = "Acoustid-User-Key";
 
 /** A key was rejected or is missing: retrying cannot help, and no other lookup will succeed either. */
@@ -54,6 +83,8 @@ export class AcoustIdKeyError extends Error {
 }
 
 /** AcoustID error 21 (from 2027-01-01, D79). */
+export const USER_KEY_MISSING =
+  "Submitting fingerprints needs your AcoustID user API key: add it under Settings → Providers → AcoustID";
 export const USER_KEY_REQUIRED =
   "AcoustID now needs your user API key too: add it under Settings → Providers → AcoustID (from acoustid.org/api-key)";
 
@@ -65,11 +96,13 @@ export interface AcoustIdClientOptions {
   apiKey: string;
   /** The user's own key (D79); never part of a cache key or a URL. */
   userKey?: string;
+  /** Sent with submissions as `clientversion`. */
+  clientVersion?: string;
   http: PoliteFetchOptions;
   cache: SnapshotCache;
 }
 
-async function sha256Hex(s: string): Promise<string> {
+export async function sha256Hex(s: string): Promise<string> {
   const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
   return Array.from(new Uint8Array(d), (b) => b.toString(16).padStart(2, "0")).join("");
 }
@@ -105,19 +138,76 @@ export class AcoustIdClient {
     const snap = await this.opts.cache.put(PROVIDER_ID, key, res.status, body);
     return { value, snapshotId: snap.id };
   }
+
+  /**
+   * Sends fingerprints in one batch, each with its recording (D81). Needs the user key; the answer is a submission
+   * per fingerprint, in the same order, usually "pending" until AcoustID's background import.
+   */
+  async submit(items: FingerprintSubmission[], signal?: AbortSignal): Promise<SubmissionState[]> {
+    if (!this.opts.userKey) throw new AcoustIdKeyError(USER_KEY_MISSING);
+    const form = new URLSearchParams({
+      client: this.opts.apiKey,
+      clientversion: this.opts.clientVersion ?? "",
+      format: "json",
+    });
+    items.forEach((it, i) => {
+      form.set(`duration.${i}`, String(it.durationSec));
+      form.set(`fingerprint.${i}`, it.fingerprint);
+      form.set(`mbid.${i}`, it.recordingMbid);
+      if (it.fileFormat) form.set(`fileformat.${i}`, it.fileFormat.toUpperCase());
+      if (it.bitrateKbps) form.set(`bitrate.${i}`, String(it.bitrateKbps));
+    });
+    const out = await this.#post(SUBMIT_URL, form, signal);
+    const byIndex = new Map(out.map((s, i) => [s.index ?? i, s]));
+    return items.map((_, i) => {
+      const s = byIndex.get(i);
+      if (!s) throw new AcoustIdError(`AcoustID did not answer for fingerprint ${i}`);
+      return { id: s.id, status: s.status, acoustidId: s.result?.id ?? null };
+    });
+  }
+
+  /** Where earlier submissions stand ("pending", "imported" with the AcoustID ID). */
+  async submissionStatus(ids: number[], signal?: AbortSignal): Promise<SubmissionState[]> {
+    const form = new URLSearchParams({ client: this.opts.apiKey, format: "json" });
+    for (const id of ids) form.append("id", String(id));
+    const out = await this.#post(STATUS_URL, form, signal);
+    return out.map((s) => ({ id: s.id, status: s.status, acoustidId: s.result?.id ?? null }));
+  }
+
+  async #post(url: string, form: URLSearchParams, signal?: AbortSignal) {
+    const http = this.opts.userKey
+      ? { ...this.opts.http, headers: { ...this.opts.http.headers, [USER_KEY_HEADER]: this.opts.userKey } }
+      : this.opts.http;
+    const res = await politeFetch(new URL(url), http, signal, { form });
+    const body = await res.text();
+    if (!res.ok) throw errorFrom(res.status, body, url);
+    let json: unknown;
+    try {
+      json = JSON.parse(body);
+    } catch {
+      throw new AcoustIdError("invalid JSON from AcoustID");
+    }
+    const r = submissionsSchema.safeParse(json);
+    if (!r.success) throw new AcoustIdError("unexpected AcoustID response shape");
+    return r.data.submissions;
+  }
 }
 
-function errorFrom(status: number, body: string): Error {
+function errorFrom(status: number, body: string, url = LOOKUP_URL): Error {
   let json: unknown;
   try {
     json = JSON.parse(body);
   } catch {
-    return new ProviderHttpError(status, LOOKUP_URL);
+    return new ProviderHttpError(status, url);
   }
   const e = errorSchema.safeParse(json);
-  if (!e.success) return new ProviderHttpError(status, LOOKUP_URL);
+  if (!e.success) return new ProviderHttpError(status, url);
   if (e.data.error.code === 4) return new AcoustIdKeyError();
   if (e.data.error.code === 21) return new AcoustIdKeyError(USER_KEY_REQUIRED);
+  // 6: the user key was refused (the AcoustID message is kept, as the code list is not documented in one place).
+  if (e.data.error.code === 6) {
+    return new AcoustIdKeyError(`AcoustID refused your user API key: ${e.data.error.message}`);
+  }
   return new AcoustIdError(`AcoustID error ${e.data.error.code}: ${e.data.error.message}`);
 }
 

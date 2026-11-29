@@ -122,12 +122,12 @@ export interface LibrarySummary {
    */
   inbox: { releases: number; lastScan: ScanJobDto | null } | null;
   /** Identifications and writes queued or running (bulk actions, D75): the page polls while any remain. */
-  jobs: { identify: number; write: number; fingerprint: number };
+  jobs: { identify: number; write: number; fingerprint: number; submit: number };
 }
 
 /** POST /api/library/bulk (D75): releases by id, or every release a view shows. */
 export interface BulkRequest {
-  action: "identify" | "write" | "fingerprint";
+  action: "identify" | "write" | "fingerprint" | "submit_fingerprints";
   ids?: number[];
   view?: {
     root: "library" | "inbox";
@@ -263,15 +263,48 @@ export interface FingerprintResultDto {
   rebuilding: boolean;
 }
 
+/** The submit job's answer (D81), files counted. */
+export interface SubmitResultDto {
+  /** Files whose tags carry a MusicBrainz recording ID. */
+  eligible: number;
+  submitted: number;
+  /** AcoustID already links the fingerprint to that recording. */
+  linked: number;
+  /** Sent before with the same audio. */
+  already: number;
+  /** Could not be fingerprinted. */
+  unfingerprinted: number;
+}
+
+/** A file's latest fingerprint submission (D81). */
+export interface FingerprintSubmissionDto {
+  fileId: number;
+  recordingMbid: string;
+  /** AcoustID's: "pending", then "imported"; other values are shown as they are. */
+  status: string;
+  acoustidId: string | null;
+  submittedAt: number;
+}
+
 export interface ReleaseDetail {
   release: ReleaseSummary;
   files: LibraryFileDto[];
-  /** Fingerprinting on demand (D80). */
+  /** Fingerprinting on demand (D80) and submitting fingerprints (D81). */
   fingerprint: {
     /** An AcoustID key is set. */
     available: boolean;
     /** The release's latest fingerprint job, running or finished. */
     job: JobDto<unknown, FingerprintResultDto> | null;
+    submit: {
+      /** The user's own AcoustID key is set too. */
+      available: boolean;
+      /** Readable files whose tags carry a MusicBrainz recording ID. */
+      eligible: number;
+      /** The release's latest submit job. */
+      job: JobDto<unknown, SubmitResultDto> | null;
+      /** Each file's latest submission. */
+      submissions: FingerprintSubmissionDto[];
+    };
   };
 }
 
