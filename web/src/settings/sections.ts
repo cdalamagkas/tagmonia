@@ -9,6 +9,7 @@ export const SETTINGS_SECTIONS = [
   { id: "providers", label: "Providers" },
   { id: "musicbrainz", label: "MusicBrainz" },
   { id: "sign-in", label: "Sign-in" },
+  { id: "about", label: "About" },
 ] as const;
 
 export type SettingsSection = typeof SETTINGS_SECTIONS[number]["id"];

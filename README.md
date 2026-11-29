@@ -324,6 +324,7 @@ secrets:
 | Providers       | Credentials, on/off switches and a health check for each provider                                      |
 | MusicBrainz     | Your own MusicBrainz mirror and its rate; musicbrainz.org or test.musicbrainz.org for submissions      |
 | Sign-in         | Session lifetimes; single sign-on and proxy sign-in as the environment sets them up                    |
+| About           | The version, licence, links to the project and the data sources                                        |
 
 A few settings (the MusicBrainz server, session lifetimes) apply only after a restart; the page says so until then.
 Everything is stored in `/config/settings.json`.

@@ -4,6 +4,7 @@
 import type { ComponentChildren } from "preact";
 import { navigate, onLinkClick } from "../../router.ts";
 import { SETTINGS_SECTIONS, settingsLabel, type SettingsSection } from "../../settings/sections.ts";
+import { AboutSection } from "./About.tsx";
 import { AccountSection } from "./Account.tsx";
 import { FilesNamingSection } from "./FilesNaming.tsx";
 import { IdentificationSection } from "./Identification.tsx";
@@ -22,6 +23,7 @@ const BODY: Record<SettingsSection, () => ComponentChildren> = {
   providers: () => <ProvidersSection />,
   musicbrainz: () => <MusicBrainzSection />,
   "sign-in": () => <SignInSection />,
+  about: () => <AboutSection />,
 };
 
 export function SettingsPage({ section }: { section: SettingsSection }) {
