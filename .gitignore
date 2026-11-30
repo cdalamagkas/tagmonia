@@ -17,3 +17,4 @@ __pycache__/
 *.pyc
 # archives dropped into the repo root
 /*.zip
+docker-compose.yml
