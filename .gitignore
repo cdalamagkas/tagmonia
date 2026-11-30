@@ -11,6 +11,7 @@ snaps.db
 *.tagmonia-tmp*
 .env
 .env.*
+!.env.example
 # python
 __pycache__/
 *.pyc
