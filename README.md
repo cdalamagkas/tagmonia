@@ -127,15 +127,7 @@ services:
     restart: unless-stopped
     ports:
       - "8080:8080"
-    environment:
-      - PUID=1000
-      - PGID=1000
-      # The address you open Tagmonia at; needed behind a reverse proxy or over https.
-      #- TAGMONIA_PUBLIC_URL=https://tagmonia.example.com
-      # A first try: Tagmonia reads and prepares everything, but never writes.
-      - TAGMONIA_READ_ONLY=true
-      # A folder for new music (optional, see below).
-      #- TAGMONIA_INBOX_DIR=/inbox
+    env_file: .env
     volumes:
       - /path/to/music:/music
       - tagmonia-config:/config
@@ -144,11 +136,25 @@ volumes:
   tagmonia-config:
 ```
 
-[`docker-compose.example.yml`](docker-compose.example.yml) lists every setting, including Docker secrets, single
-sign-on and Jellyfin. For extra hardening, add `read_only: true` with `tmpfs: [/tmp]`: Tagmonia writes only to
-`/config`, your library and the inbox.
+**3. Put the settings in a `.env` file next to it:**
 
-**3. Start it:**
+```sh
+PUID=1000
+PGID=1000
+# The address you open Tagmonia at; needed behind a reverse proxy or over https.
+#TAGMONIA_PUBLIC_URL=https://tagmonia.example.com
+# A first try: Tagmonia reads and prepares everything, but never writes.
+TAGMONIA_READ_ONLY=true
+# A folder for new music (optional, see below).
+#TAGMONIA_INBOX_DIR=/inbox
+```
+
+[`.env.example`](.env.example) lists every setting, including single sign-on and Jellyfin: copy it to `.env` and edit
+it. Keep each comment on its own line. The `.env` file holds secrets, so keep it readable by you alone
+(`chmod 600 .env`). [`docker-compose.example.yml`](docker-compose.example.yml) shows Docker secrets as well. For extra
+hardening, add `read_only: true` with `tmpfs: [/tmp]`: Tagmonia writes only to `/config`, your library and the inbox.
+
+**4. Start it:**
 
 ```sh
 docker compose up -d
@@ -164,7 +170,8 @@ docker compose logs -f tagmonia
    since MusicBrainz allows one request a second.
 3. Optional: add an AcoustID key and any other providers in **Settings → Providers**.
 4. Open a few releases and look at their proposed changes. When you are happy with what Tagmonia proposes, take a
-   backup of your library, set `TAGMONIA_READ_ONLY=false` (or remove the line) and run `docker compose up -d` again.
+   backup of your library, set `TAGMONIA_READ_ONLY=false` in `.env` (or remove the line) and run `docker compose up -d`
+   again.
 
 To use an inbox, mount a folder outside your library at `/inbox` and set `TAGMONIA_INBOX_DIR=/inbox`. Albums copied
 there appear by themselves; when you write one, it moves into the library under the naming template's name.
@@ -242,7 +249,7 @@ Plain `docker run`:
 
 ```sh
 docker run -d --name tagmonia -p 8080:8080 \
-  -e PUID=1000 -e PGID=1000 -e TAGMONIA_READ_ONLY=true \
+  --env-file .env \
   -v /path/to/music:/music -v tagmonia-config:/config \
   ghcr.io/cdalamagkas/tagmonia:latest
 ```
@@ -264,7 +271,8 @@ everything else.
 
 None is required for a basic setup. Settings marked _required for …_ are needed once you turn that feature on;
 setting only some of them stops Tagmonia at startup with a message naming the missing ones. Where a setting has a
-`_FILE` variant (for Docker secrets), set one of the two.
+`_FILE` variant (for Docker secrets), set one of the two. With Docker Compose they go in the `.env` file next to
+`docker-compose.yml`; [`.env.example`](.env.example) lists them all.
 
 | Variable                                | Default                       | What it does                                                                                                                                                                                                                                                                                                                                            |
 | --------------------------------------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -295,14 +303,20 @@ setting only some of them stops Tagmonia at startup with a message naming the mi
 | `TAGMONIA_TRUSTED_GROUP`                | unset                         | Only members of this group get in. _Required for proxy sign-in_                                                                                                                                                                                                                                                                                         |
 | `TAGMONIA_TRUSTED_PROXIES`              | unset                         | The proxy's addresses or networks, comma separated; the headers count only from these. _Required for proxy sign-in_                                                                                                                                                                                                                                     |
 
-Secrets can come from files, which suits [Docker secrets](https://docs.docker.com/compose/how-tos/use-secrets/):
+Secrets can come from files, which suits [Docker secrets](https://docs.docker.com/compose/how-tos/use-secrets/). In
+`.env`:
+
+```sh
+TAGMONIA_ADMIN_PASSWORD_FILE=/run/secrets/admin_password
+TAGMONIA_ACOUSTID_KEY_FILE=/run/secrets/acoustid_key
+```
+
+and in `docker-compose.yml`:
 
 ```yaml
 services:
   tagmonia:
-    environment:
-      - TAGMONIA_ADMIN_PASSWORD_FILE=/run/secrets/admin_password
-      - TAGMONIA_ACOUSTID_KEY_FILE=/run/secrets/acoustid_key
+    env_file: .env
     secrets: [admin_password, acoustid_key]
 secrets:
   admin_password:

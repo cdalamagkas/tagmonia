@@ -171,7 +171,8 @@ tagmonia/
 ├── THIRD_PARTY_NOTICES.md
 ├── deno.json                  # tasks, imports, compiler options
 ├── Dockerfile
-├── docker-compose.example.yml
+├── docker-compose.example.yml # reads its settings from .env (D87)
+├── .env.example               # every environment variable, to copy to .env
 ├── docker/
 │   └── dev.Dockerfile         # dev/test toolchain image (D13)
 ├── scripts/
@@ -882,15 +883,20 @@ services:
     restart: unless-stopped
     ports:
       - "8080:8080"
-    environment:
-      - PUID=1000
-      - PGID=1000
-      - TAGMONIA_PUBLIC_URL=https://tagmonia.home.example
+    env_file: .env
     volumes:
       - /path/to/music:/music
       - tagmonia-config:/config
 volumes:
   tagmonia-config:
+```
+
+The settings live in `.env` next to the compose file (D87); `.env.example` lists every variable:
+
+```sh
+PUID=1000
+PGID=1000
+TAGMONIA_PUBLIC_URL=https://tagmonia.home.example
 ```
 
 ---
@@ -1071,6 +1077,7 @@ Accepted and built 2026-11-25, after Phase 5 part 2, in four PRs (the Changes ta
 | D84 | 2026-11-29 | **Dark mode.** The UI follows the system's light or dark setting. Settings → Account → Appearance (Like the system / Light / Dark) overrides it in that browser (`localStorage`). `public/theme.js` sets `data-theme` on `<html>` before the first paint: a file, as the CSP allows no inline script. `tokens.css` separates brand colours from roles (ink, surfaces, fields, header, primary button, status colours, shadow) and redefines the roles for dark. `app.css` uses roles only, with no hard-coded colours left except white on the always-navy header. The header stays navy; primary buttons turn light. Every text pair is at least 7:1 (checked). `color-scheme` lets native controls follow | A server-side, per-account setting; dark only by system preference with no override | The maintainer asked for dark mode. A per-browser choice suits devices that differ, and needs no schema change |
 | D85 | 2026-11-29 | **History says what each write did.** From each file's backup row (tags read just before, the change, tags read back after, pictures before and after), the history API lists per file the fields whose value changed, before and after, and whether the front cover or the folder image was added, replaced or removed (`server/write/history.ts`). The History tab shows each write with a one-line summary ("Changed date, label, genre and 2 more · cover · 12 files renamed"). Opened, it shows the album's changes once (fields changed the same way in every file), then each track's, the cover, the renames and any file left alone. **Undo asks first**, naming what it puts back, both on the row and from the header's Undo, which now opens the History tab instead of undoing at once | A diff computed again from the files on disk (they may have changed since) | Maintainer feedback: History showed only file names and statuses, so it was not clear what Undo would undo. The rows already held everything needed |
 | D86 | 2026-11-29 | **Settings → About:** the full logo (stacked, with the tagline), the running version (from `/api/health`, "development build" for `-dev`), what Tagmonia is, links to the project page, release notes, documentation and issues, the licence (GPL-3.0, with Harmony and Space Grotesk and the third-party notices), and the data sources. The logo is drawn inline (`web/src/components/Logo.tsx`, generated from `brand/svg/tagmonia-logo-stacked-tagline.svg`, shapes unchanged) with CSS classes for its colours, so it follows the theme, including the Appearance override, which an `<img>` cannot. The project address moved to `shared/project.ts`, used by both the User-Agent and the links | Two `<img>` files swapped by theme (needs the override twice in CSS); a "check for updates" call to GitHub (an outside request the page does not need) | The maintainer asked for a typical About section with the logo and version |
+| D87 | 2026-11-30 | **Settings in `.env`.** `docker-compose.example.yml` reads its environment with `env_file: .env` instead of an `environment:` list; `.env.example` lists every variable with defaults or example values, comments on their own lines (`docker run --env-file` reads a line literally). `.gitignore` ignores `.env` and `.env.*` except `.env.example`. Docker secrets stay in the compose file. `tests/config.test.ts` now checks that `.env.example` lists every variable `server/config.ts` reads | Variables inline in the compose file (as before) | The maintainer prefers a separate `.env`: the compose file stays short and the same across installs, and the settings with secrets sit in one file that can be kept private (`chmod 600`) |
 
 ---
 
