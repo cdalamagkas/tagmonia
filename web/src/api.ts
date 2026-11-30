@@ -22,6 +22,8 @@ import {
   type LibrarySummary,
   type LockDto,
   type LockRequest,
+  type MappingOverrideRequest,
+  type MappingOverrideResponse,
   type PasswordChange,
   type ProposalResponse,
   type ProposeRequest,
@@ -120,6 +122,11 @@ export const api = {
   checkSubmissions: (id: number) => request<JobDto>("POST", `/api/library/releases/${id}/acoustid/check`),
   scan: () => request<ScanJobDto>("POST", "/api/library/scan"),
   identification: (id: number) => request<IdentificationDto>("GET", `/api/library/releases/${id}/identification`),
+  /** The user's track mapping for one release (§8.3, D89). */
+  setMapping: (id: number, body: MappingOverrideRequest) =>
+    request<MappingOverrideResponse>("PUT", `/api/library/releases/${id}/mapping`, body),
+  resetMapping: (id: number, releaseMbid: string) =>
+    request<MappingOverrideResponse>("DELETE", `/api/library/releases/${id}/mapping/${releaseMbid}`),
   proposal: (id: number) => request<ProposalResponse>("GET", `/api/library/releases/${id}/proposal`),
   propose: (id: number, body: ProposeRequest) => request<JobDto>("POST", `/api/library/releases/${id}/proposal`, body),
   // YouTube evidence (§9.5, D55)

@@ -1,7 +1,17 @@
 /** The Match tab's model: the link box, the source, certainty, the mapping and the alternatives (PR 3, D53). */
 import { assertEquals } from "@std/assert";
 import type { EditionDto, IdentificationDto, MatchDto, ProposalDto } from "../../shared/types.ts";
-import { classifyLink, GOOD_FIT, mappingView, matchView } from "../../web/src/release/match.ts";
+import type { LibraryFileDto } from "../../shared/types.ts";
+import {
+  assignmentOf,
+  classifyLink,
+  GOOD_FIT,
+  mappingRows,
+  mappingView,
+  matchView,
+  reassign,
+  sameAssignment,
+} from "../../web/src/release/match.ts";
 
 const A = "aaaaaaaa-0000-4000-8000-000000000001";
 const B = "bbbbbbbb-0000-4000-8000-000000000002";
@@ -20,6 +30,8 @@ function match(mbid: string, over: Partial<MatchDto> = {}): MatchDto {
     capped: false,
     identifierMatch: false,
     pinned: false,
+    userMapping: false,
+    remappable: true,
     summary: {
       title: "T",
       artist: "Ar",
@@ -147,4 +159,81 @@ Deno.test("a lone release has no edition list; other releases are capped at five
   const many = ident({ editions: [edition(A)], matches: [A, B, C, D, "e", "f", "g"].map((id) => match(id)) });
   const v = matchView(many, proposal({ releaseMbid: A }));
   assertEquals([v.editions.length, v.others.length], [0, 5]);
+});
+
+const file = (id: number, path: string, tags: LibraryFileDto["tags"], durationMs = 200_000) =>
+  ({ id, path, tags, durationMs }) as LibraryFileDto;
+
+Deno.test("the mapping table: each track beside its file, shown by name and by its tags now", () => {
+  const rows = mappingRows(
+    match(A, {
+      mapping: {
+        pairs: [
+          { fileId: 2, medium: 1, position: 2, trackId: "t2", recordingId: "r2", cost: 0.4, title: "Two", lengthMs: 1 },
+          // Stored before track titles were kept: still listed, without them.
+          { fileId: 1, medium: 1, position: 1, trackId: "t1", recordingId: "r1", cost: 0 },
+        ],
+        unmappedFiles: [3],
+        unmatchedTracks: [{ medium: 1, position: 3, title: "Three" }],
+      },
+    }),
+    [
+      file(1, "Artist/Album/01 - One.flac", { title: "One", tracknumber: 1 }),
+      file(2, "Artist/Album/02 - Two.flac", { title: " ", tracknumber: 2, discnumber: 2 }),
+      file(3, "Artist/Album/extra.mp3", {}),
+    ],
+  );
+  assertEquals(
+    rows.map((r) => [r.track?.position ?? null, r.track?.title ?? null, r.file?.name ?? null, r.weak]),
+    [
+      [1, null, "01 - One.flac", false],
+      [2, "Two", "02 - Two.flac", true],
+      [3, "Three", null, false],
+      [null, null, "extra.mp3", false],
+    ],
+    "track order, a missing track in its place, files not on the release last",
+  );
+  assertEquals([rows[0].file?.tagTitle, rows[0].file?.tagPosition], ["One", "1"]);
+  assertEquals([rows[1].file?.tagTitle, rows[1].file?.tagPosition], [null, "2-2"], "a blank title is no title");
+  assertEquals([rows[2].fit, rows[3].fit], [null, null]);
+});
+
+Deno.test("reassigning (D89): choosing a file that is on another track swaps the two", () => {
+  const m = match(A, {
+    mapping: {
+      pairs: [
+        { fileId: 1, medium: 1, position: 1, trackId: "t1", recordingId: "r1", cost: 0, title: "One", lengthMs: 1 },
+        { fileId: 2, medium: 1, position: 2, trackId: "t2", recordingId: "r2", cost: 0.3, title: "Two", lengthMs: 1 },
+      ],
+      unmappedFiles: [3],
+      unmatchedTracks: [{ medium: 1, position: 3, title: "Three", trackId: "t3", recordingId: "r3" }],
+    },
+  });
+  const saved = assignmentOf(m)!;
+  assertEquals([...saved], [["t1", 1], ["t2", 2], ["t3", null]]);
+
+  const swapped = reassign(saved, "t1", 2);
+  assertEquals([...swapped], [["t1", 2], ["t2", 1], ["t3", null]]);
+  assertEquals(sameAssignment(reassign(swapped, "t1", 1), saved), true, "swapping back is no change");
+
+  const extra = reassign(saved, "t3", 3);
+  assertEquals([...extra], [["t1", 1], ["t2", 2], ["t3", 3]], "a file from outside the release fills an empty track");
+  assertEquals([...reassign(saved, "t2", null)], [["t1", 1], ["t2", null], ["t3", null]]);
+
+  const files = [1, 2, 3].map((id) => file(id, `A/0${id}.flac`, {}));
+  const rows = mappingRows(m, files, swapped);
+  assertEquals(
+    rows.map((r) => [r.track?.position ?? null, r.file?.id ?? null, r.fit, r.changed]),
+    [[1, 2, null, true], [2, 1, null, true], [3, null, null, false], [null, 3, null, false]],
+    "moved files show no fit until saved",
+  );
+  assertEquals(
+    mappingRows(m, files, reassign(saved, "t3", 3)).at(-1)?.track?.position,
+    3,
+    "a file placed on a track leaves the 'not on this release' rows",
+  );
+});
+
+Deno.test("a mapping stored before track ids were kept cannot be edited", () => {
+  assertEquals(assignmentOf(match(A, { remappable: false })), null);
 });

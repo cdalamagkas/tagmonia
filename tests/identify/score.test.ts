@@ -8,6 +8,7 @@ import {
   mapTracks,
   scoreRelease,
   sizeAgreement,
+  tracksOfMapping,
 } from "../../server/identify/score.ts";
 import type { ScoredRelease } from "../../server/identify/types.ts";
 import { BEETHOVEN_5, evidenceFor, filesFor, loadRelease, variant } from "./helpers.ts";
@@ -229,4 +230,29 @@ Deno.test("a file whose title contradicts a track is not mapped onto it by durat
   // A generic title is no contradiction: with its track number it still maps.
   ev.files[3] = { ...ev.files[3], title: "Track 04", tracknumber: 4 };
   assertEquals(scoreRelease(ev, view).mapping.unmappedFiles, []);
+});
+
+Deno.test("the user's pairing replaces the automatic one, with its real fits (D89)", () => {
+  const ev = evidenceFor(release);
+  const auto = mapTracks(ev.files, view).mapping;
+  const [t1, t2, t3, t4] = view.tracks.map((t) => t.trackId);
+  const { mapping } = mapTracks(ev.files, view, [
+    { trackId: t1, fileId: 2 },
+    { trackId: t2, fileId: 1 },
+    { trackId: t3, fileId: 3 },
+    { trackId: t4, fileId: null },
+  ]);
+  assertEquals(mapping.pairs.map((p) => [p.fileId, p.position]), [[1, 2], [2, 1], [3, 3]]);
+  assertEquals([mapping.unmappedFiles, mapping.unmatchedTracks.map((t) => t.position)], [[4], [4]]);
+  assert(mapping.pairs[0].cost > auto.pairs[0].cost, "a poor pair the user chose is kept, not dropped");
+  assertEquals(mapping.unmatchedTracks[0].trackId, t4, "an empty track keeps its id, so a file can go on it");
+});
+
+Deno.test("a stored mapping gives back the release's tracks, unless stored before they were kept (D89)", () => {
+  const ev = evidenceFor(release);
+  ev.files = ev.files.slice(0, 3);
+  const { mapping } = mapTracks(ev.files, view);
+  assertEquals(tracksOfMapping(mapping), view.tracks);
+  const old = { ...mapping, pairs: mapping.pairs.map(({ title: _t, lengthMs: _l, ...p }) => p) };
+  assertEquals(tracksOfMapping(old), null);
 });

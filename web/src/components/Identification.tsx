@@ -18,8 +18,21 @@ import type {
   SignalName,
 } from "../../../shared/types.ts";
 import { api } from "../api.ts";
-import { METHOD_LABELS, percent, SIGNAL_LABELS, statusOf, when } from "../format.ts";
-import { classifyLink, GOOD_FIT, type MappingView, matchView } from "../release/match.ts";
+import { duration, METHOD_LABELS, percent, SIGNAL_LABELS, statusOf, when } from "../format.ts";
+import {
+  type Assignment,
+  assignmentOf,
+  classifyLink,
+  GOOD_FIT,
+  type MappedFile,
+  mappedFile,
+  type MappingRow,
+  mappingRows,
+  type MappingView,
+  matchView,
+  reassign,
+  sameAssignment,
+} from "../release/match.ts";
 import { sourceName } from "../release/status.ts";
 
 const MB_RELEASE = "https://musicbrainz.org/release/";
@@ -97,73 +110,198 @@ function Evidence({ m, open }: { m: MatchDto; open: boolean }) {
   );
 }
 
-/** The track mapping (§8.3): one line when every file fits; otherwise only what is off, with the rest folded. */
-function Mapping({ view, m, files }: { view: MappingView; m: MatchDto; files: LibraryFileDto[] }) {
+/** Lengths further apart than this are flagged; durations score strongly within 3 s (§8.1). */
+const LENGTH_SLACK_MS = 3000;
+
+/** One file as a dropdown option: its name and the tags it has now, since either can be the wrong one. */
+function fileLabel(f: MappedFile): string {
+  const tags = [
+    f.tagTitle ? `“${f.tagTitle}”` : "no title tag",
+    ...(f.tagPosition ? [`track ${f.tagPosition}`] : []),
+    duration(f.durationMs),
+  ];
+  return `${f.name} — ${tags.join(" · ")}`;
+}
+
+/**
+ * The track mapping (§8.3): every release track next to the file on it, the file shown by its name and
+ * by the tags it has now, since either can be the wrong one (a good name with tags another program
+ * wrote, or the reverse). Weak fits are marked in place, not listed apart. Each track's file can be
+ * changed (D89): the choices are a draft until saved, so several swaps rebuild the proposal once.
+ */
+function Mapping(
+  { view, m, files, busy, onSave, onReset }: {
+    view: MappingView;
+    m: MatchDto;
+    files: LibraryFileDto[];
+    /** Identification or a proposal is running: the mapping cannot change meanwhile. */
+    busy: boolean;
+    onSave: (a: Assignment) => Promise<unknown>;
+    onReset: () => Promise<unknown>;
+  },
+) {
+  const saved = assignmentOf(m);
+  const [draft, setDraft] = useState<Assignment | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const dirty = !!draft && !!saved && !sameAssignment(draft, saved);
+  const rows = mappingRows(m, files, dirty ? draft : null);
   const byId = new Map(files.map((f) => [f.id, f]));
-  const multiDisc = new Set(m.mapping.pairs.map((p) => p.medium)).size > 1 ||
-    new Set(m.mapping.unmatchedTracks.map((t) => t.medium)).size > 1;
+  const choices = files.filter((f) => !f.readError).map((f) => mappedFile(f.id, byId))
+    .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  const multiDisc = new Set(rows.flatMap((r) => (r.track ? [r.track.medium] : []))).size > 1;
   const pos = (medium: number, position: number) => (multiDisc ? `${medium}-${position}` : String(position));
-  const name = (id: number) => {
-    const f = byId.get(id);
-    return f ? (f.tags.title ?? f.path.split("/").pop()) : `file ${id}`;
+  const lengthsDiffer = (r: MappingRow) =>
+    r.track?.lengthMs != null && r.file?.durationMs != null &&
+    Math.abs(r.track.lengthMs - r.file.durationMs) > LENGTH_SLACK_MS;
+  const act = async (fn: () => Promise<unknown>) => {
+    setSaving(true);
+    setError(null);
+    try {
+      await fn();
+      setDraft(null);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setSaving(false);
+    }
   };
-  const all = [...m.mapping.pairs].sort((a, b) => a.medium - b.medium || a.position - b.position);
-  const table = (pairs: typeof all) => (
-    <div class="tm-table-wrap">
-      <table class="tm-table">
-        <thead>
-          <tr>
-            <th class="tm-num tm-col-narrow">Track</th>
-            <th>File</th>
-            <th class="tm-num">Fit</th>
-          </tr>
-        </thead>
-        <tbody>
-          {pairs.map((p) => (
-            <tr key={p.fileId}>
-              <td class="tm-num tm-col-narrow">{pos(p.medium, p.position)}</td>
-              <td>{name(p.fileId)}</td>
-              <td class="tm-num">{percent(1 - p.cost)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
+  const locked = busy || saving;
   return (
     <section class="tm-card">
       <h2>Track mapping</h2>
+      {error && <p class="tm-error" role="alert">{error}</p>}
+      {m.userMapping && (
+        <p>
+          <span class="tm-badge tm-inline">set by you</span> The tags follow your mapping, not Tagmonia's.{" "}
+          {!dirty && (
+            <button
+              type="button"
+              class="tm-button tm-secondary tm-small"
+              disabled={locked}
+              onClick={() => act(onReset)}
+            >
+              Reset to automatic
+            </button>
+          )}
+        </p>
+      )}
       {view.allGood ? <p>All {view.files} files map one to one onto the release's tracks.</p> : (
-        <>
+        <p>
           {view.weak.length > 0 && (
             <>
-              <p>
-                <span class="tm-badge tm-badge-warn tm-inline">weak fit</span> {view.weak.length}{" "}
-                file{view.weak.length === 1 ? "" : "s"} fit{view.weak.length === 1 ? "s" : ""}{" "}
-                {view.weak.length === 1 ? "its" : "their"} track less than {percent(GOOD_FIT)}:
-              </p>
-              {table(view.weak)}
+              <span class="tm-badge tm-badge-warn tm-inline">weak fit</span> {view.weak.length}{" "}
+              file{view.weak.length === 1 ? "" : "s"} fit{view.weak.length === 1 ? "s" : ""}{" "}
+              {view.weak.length === 1 ? "its" : "their"} track less than {percent(GOOD_FIT)}.{" "}
             </>
           )}
           {view.unmappedFiles.length > 0 && (
-            <p>
-              <span class="tm-badge tm-badge-warn tm-inline">not on this release</span>{" "}
-              {view.unmappedFiles.map(name).join(", ")} <span class="tm-muted">(left untouched)</span>
-            </p>
+            <>
+              {view.unmappedFiles.length} file{view.unmappedFiles.length === 1 ? " is" : "s are"}{" "}
+              not on this release (left untouched).{" "}
+            </>
           )}
           {view.unmatchedTracks.length > 0 && (
-            <p>
-              <span class="tm-badge tm-inline">missing from the folder</span>{" "}
-              {view.unmatchedTracks.map((t) => `${pos(t.medium, t.position)}. ${t.title}`).join(", ")}
-            </p>
+            <>
+              {view.unmatchedTracks.length} track{view.unmatchedTracks.length === 1 ? " has" : "s have"}{" "}
+              no file in the folder.
+            </>
           )}
-        </>
+        </p>
       )}
-      {all.length > 0 && (
-        <details class="tm-fold">
-          <summary>Show every file and its track</summary>
-          {table(all)}
-        </details>
+      <p class="tm-muted tm-section-note">
+        {saved
+          ? "A file on the wrong track? Choose the right file for the track; the two swap places."
+          : "Identify the release again to change which file goes on which track."}
+      </p>
+      {rows.length > 0 && (
+        <div class="tm-table-wrap">
+          <table class="tm-table tm-mapping">
+            <thead>
+              <tr>
+                <th class="tm-num tm-col-narrow">#</th>
+                <th>Release track</th>
+                <th>File, and its tags now</th>
+                <th class="tm-num">Fit</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => {
+                const trackId = r.track?.trackId;
+                const editable = !!saved && trackId !== undefined;
+                return (
+                  <tr
+                    key={r.track ? `t${r.track.medium}-${r.track.position}` : `f${r.file!.id}`}
+                    class={r.changed
+                      ? "tm-mapping-changed"
+                      : r.weak || !r.track || !r.file
+                      ? "tm-mapping-off"
+                      : undefined}
+                  >
+                    <td class="tm-num tm-col-narrow">{r.track ? pos(r.track.medium, r.track.position) : "–"}</td>
+                    <td>
+                      {r.track
+                        ? (
+                          <>
+                            {r.track.title ?? <span class="tm-muted">(identify again to see the title)</span>}
+                            <div class="tm-muted">{duration(r.track.lengthMs)}</div>
+                          </>
+                        )
+                        : <span class="tm-badge tm-badge-warn tm-inline">not on this release</span>}
+                    </td>
+                    <td>
+                      {editable
+                        ? (
+                          <select
+                            class="tm-mapping-select"
+                            aria-label={`File for track ${pos(r.track!.medium, r.track!.position)}`}
+                            value={r.file ? String(r.file.id) : ""}
+                            disabled={locked}
+                            onChange={(e) => {
+                              const v = e.currentTarget.value;
+                              setDraft(reassign(draft ?? saved!, trackId!, v === "" ? null : Number(v)));
+                            }}
+                          >
+                            <option value="">— no file —</option>
+                            {choices.map((f) => <option key={f.id} value={String(f.id)}>{fileLabel(f)}</option>)}
+                          </select>
+                        )
+                        : r.file && <span class="tm-mapping-file">{r.file.name}</span>}
+                      {r.file && (
+                        <div class="tm-muted">
+                          {r.file.tagTitle ? `title “${r.file.tagTitle}”` : "no title tag"}
+                          {r.file.tagPosition && ` · track ${r.file.tagPosition}`} ·{" "}
+                          <span class={lengthsDiffer(r) ? "tm-mapping-warn" : undefined}>
+                            {duration(r.file.durationMs)}
+                          </span>
+                        </div>
+                      )}
+                      {!r.file && !editable && <span class="tm-badge tm-inline">missing from the folder</span>}
+                    </td>
+                    <td class="tm-num">
+                      {r.changed ? <span class="tm-muted">on save</span> : r.fit === null ? "–" : percent(r.fit)}
+                      {r.weak && (
+                        <div>
+                          <span class="tm-badge tm-badge-warn tm-inline">weak fit</span>
+                        </div>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {dirty && (
+        <div class="tm-actions">
+          <button type="button" class="tm-button" disabled={locked} onClick={() => act(() => onSave(draft!))}>
+            Save mapping
+          </button>
+          <button type="button" class="tm-button tm-secondary" disabled={saving} onClick={() => setDraft(null)}>
+            Cancel
+          </button>
+        </div>
       )}
     </section>
   );
@@ -757,7 +895,23 @@ export function Identification(
         />
       </section>
 
-      {subject && v.mapping && <Mapping view={v.mapping} m={subject} files={files} />}
+      {subject && v.mapping && (
+        <Mapping
+          // A new identification or a saved mapping starts a fresh draft.
+          key={`${subject.releaseMbid}:${data.identifiedAt}:${subject.userMapping}`}
+          view={v.mapping}
+          m={subject}
+          files={files}
+          busy={busy}
+          // Failures reject, so the draft survives a "try again" from the server.
+          onSave={(a) =>
+            api.setMapping(releaseId, {
+              releaseMbid: subject.releaseMbid,
+              pairs: [...a].map(([trackId, fileId]) => ({ trackId, fileId })),
+            }).then(onReload)}
+          onReset={() => api.resetMapping(releaseId, subject.releaseMbid).then(onReload)}
+        />
+      )}
 
       {alternatives && (
         v.source.kind === "provider" || (v.source.kind === "none" && !subject)

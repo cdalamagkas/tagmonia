@@ -159,3 +159,59 @@ Deno.test("proposal API: none at first, a user pick queues a job, invalid ids an
     assertEquals((await post({ releaseMbid: BEETHOVEN_5 })).status, 409);
     assertEquals((await t.request("/api/library/releases/999/proposal", { cookie })).status, 404);
   }));
+
+Deno.test("the user's track mapping (D89): saved, shown over the match, validated, and reset", () =>
+  withApp(async (t, { cookie, csrf }) => {
+    const id = await seedIdentified(t);
+    const get = async () =>
+      ((await (await t.request(`/api/library/releases/${id}/identification`, { cookie })).json()) as IdentificationDto)
+        .matches[0];
+    const before = await get();
+    assertEquals([before.remappable, before.userMapping], [true, false]);
+    const byPos = new Map(before.mapping.pairs.map((p) => [p.position, p]));
+    // Files 1 and 2 swapped; track 4 left without a file.
+    const pairs = [
+      { trackId: byPos.get(1)!.trackId, fileId: byPos.get(2)!.fileId },
+      { trackId: byPos.get(2)!.trackId, fileId: byPos.get(1)!.fileId },
+      { trackId: byPos.get(3)!.trackId, fileId: byPos.get(3)!.fileId },
+      { trackId: byPos.get(4)!.trackId, fileId: null },
+    ];
+    const path = `/api/library/releases/${id}/mapping`;
+    const put = (body: unknown, withCsrf = true) =>
+      t.request(path, { method: "PUT", cookie, ...(withCsrf ? { csrf } : {}), body: JSON.stringify(body) });
+    const releaseMbid = before.releaseMbid;
+
+    assertEquals((await put({ releaseMbid, pairs }, false)).status, 403, "CSRF token required");
+    assertEquals((await put({ releaseMbid, pairs: pairs.slice(0, 3) })).status, 400, "every track once");
+    assertEquals(
+      (await put({ releaseMbid, pairs: pairs.map((p) => ({ ...p, fileId: byPos.get(1)!.fileId })) })).status,
+      400,
+      "a file on one track only",
+    );
+    assertEquals((await put({ releaseMbid, pairs: [...pairs.slice(0, 3), { ...pairs[3], fileId: 999 }] })).status, 400);
+    assertEquals(
+      (await put({ releaseMbid: "00000000-0000-4000-8000-00000000beef", pairs })).status,
+      404,
+      "not one of the matches",
+    );
+
+    const res = await put({ releaseMbid, pairs });
+    assertEquals(res.status, 200);
+    assertEquals(await res.json(), { job: null }, "no proposal for this release yet, so nothing to rebuild");
+
+    const after = await get();
+    assertEquals(after.userMapping, true);
+    assertEquals(
+      after.mapping.pairs.map((p) => [p.position, p.fileId]).sort(),
+      [[1, byPos.get(2)!.fileId], [2, byPos.get(1)!.fileId], [3, byPos.get(3)!.fileId]],
+    );
+    assertEquals(after.mapping.unmappedFiles, [byPos.get(4)!.fileId], "a file the user placed nowhere is left off");
+    assertEquals(after.mapping.unmatchedTracks.map((t) => t.position), [4]);
+    assert(after.mapping.pairs.find((p) => p.position === 1)!.cost > 0.1, "a swapped pair shows its real fit");
+    assertEquals(after.score, before.score, "the score stays identification's");
+
+    const del = (mbid: string) => t.request(`${path}/${mbid}`, { method: "DELETE", cookie, csrf });
+    assertEquals((await del(releaseMbid)).status, 200);
+    assertEquals((await get()).userMapping, false);
+    assertEquals((await del(releaseMbid)).status, 404);
+  }));

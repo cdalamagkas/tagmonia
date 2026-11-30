@@ -12,6 +12,7 @@ import type {
   JobDto,
   LibraryFileDto,
   LibrarySummary,
+  MappingOverrideResponse,
   ReleaseDetail,
   ReleaseList,
   ScanJobDto,
@@ -29,7 +30,9 @@ import {
 import { enqueueScan, INBOX_SCAN_JOB, SCAN_JOB } from "../../jobs/scan.ts";
 import { REFRESH_JOB } from "../../jobs/refresh.ts";
 import { identificationState, matchesFor, type StoredMatch } from "../../db/repo/matches.ts";
-import { enqueueIdentify, identifyDedupeKey } from "../../jobs/identify.ts";
+import { buildEvidence, enqueueIdentify, identifyDedupeKey } from "../../jobs/identify.ts";
+import { mapTracks, tracksOfMapping } from "../../identify/score.ts";
+import { clearMappingOverride, mappingOverridesFor, setMappingOverride } from "../../db/repo/mapping_overrides.ts";
 import { releaseMbidFromInput } from "../../identify/manual.ts";
 import {
   isUnresolved,
@@ -160,6 +163,13 @@ function checkProviderUrl(sources: LibraryRouteDeps["sources"], raw: string): { 
   return { url };
 }
 
+const mappingBody = z.object({
+  releaseMbid: mbidSchema,
+  pairs: z.array(
+    z.object({ trackId: z.string().min(1).max(64), fileId: z.number().int().positive().nullable() }).strict(),
+  )
+    .max(1000),
+}).strict();
 const evidenceBody = z.object({ url: z.string().max(500) }).strict();
 const destinationBody = z.object({ folder: z.string().max(4000).nullable() }).strict();
 const folderQuery = z.object({ path: z.string().max(4000).default("") });
@@ -533,19 +543,71 @@ export function libraryRoutes(deps: LibraryRouteDeps) {
       if (!state) return c.json({ error: "not found" }, 404);
       const matches = matchesFor(db, id);
       const job = queue.live(identifyDedupeKey(id));
+      // The user's pairing is laid over the stored match, against the files as they are now (D89).
+      const overrides = mappingOverridesFor(db, id);
+      const files = overrides.size ? buildEvidence(null, getRelease(db, id)?.files ?? []).files : [];
       const body: IdentificationDto = {
         status: state.status as CandidateStatus,
         identifiedAt: state.identifiedAt,
         error: state.error,
         stale: state.stale,
         // Snapshot ids are internal provenance, not part of the API.
-        matches: matches.map(({ snapshotId: _snapshot, ...m }) => m),
+        matches: matches.map(({ snapshotId: _snapshot, ...m }) => {
+          const tracks = tracksOfMapping(m.mapping);
+          const o = tracks ? overrides.get(m.releaseMbid) : undefined;
+          return {
+            ...m,
+            mapping: o ? mapTracks(files, { tracks: tracks! }, o).mapping : m.mapping,
+            userMapping: !!o,
+            remappable: tracks !== null,
+          };
+        }),
         editions: editionRows(matches, state.unexaminedEditions),
         thresholds: deps.thresholds(),
         job: job ? toJobDto(job) : null,
         searchTerms: getSearchTerms(db, id),
       };
       return c.json(body);
+    })
+    // The user's track mapping (§8.3, D89): saved, then the proposal for that release is built again with it.
+    // Nothing is written to the files, so read-only mode allows it.
+    .put("/releases/:id{[0-9]+}/mapping", async (c) => {
+      const id = Number(c.req.param("id"));
+      if (!identificationState(db, id)) return c.json({ error: "not found" }, 404);
+      const body = mappingBody.safeParse(await c.req.json().catch(() => null));
+      if (!body.success) return c.json({ error: "Give releaseMbid and pairs [{trackId, fileId}]" }, 400);
+      const { releaseMbid, pairs } = body.data;
+      const match = matchesFor(db, id).find((m) => m.releaseMbid === releaseMbid);
+      if (!match) return c.json({ error: "That release is not a match for these files" }, 404);
+      const tracks = tracksOfMapping(match.mapping);
+      if (!tracks) return c.json({ error: "Identify the release again before changing its mapping" }, 409);
+      const trackIds = new Set(tracks.map((t) => t.trackId));
+      const given = new Set(pairs.map((p) => p.trackId));
+      if (given.size !== pairs.length || given.size !== trackIds.size || [...given].some((t) => !trackIds.has(t))) {
+        return c.json({ error: "Give every track of the release once" }, 400);
+      }
+      const fileIds = pairs.flatMap((p) => (p.fileId === null ? [] : [p.fileId]));
+      const known = new Set((getRelease(db, id)?.files ?? []).filter((f) => !f.readError).map((f) => f.id));
+      if (new Set(fileIds).size !== fileIds.length) return c.json({ error: "A file can be on one track only" }, 400);
+      if (fileIds.some((f) => !known.has(f))) return c.json({ error: "A file is not in this folder" }, 400);
+      if (queue.live(proposeDedupeKey(id))) {
+        return c.json({ error: "A proposal is being built for this release; try again when it finishes" }, 409);
+      }
+      setMappingOverride(db, id, releaseMbid, pairs, Date.now());
+      const job = latestProposal(db, id)?.releaseMbid === releaseMbid ? rebuild(id) : null;
+      const res: MappingOverrideResponse = { job: job ? toJobDto(job) : null };
+      return c.json(res);
+    })
+    .delete("/releases/:id{[0-9]+}/mapping/:mbid", (c) => {
+      const id = Number(c.req.param("id"));
+      const releaseMbid = c.req.param("mbid").toLowerCase();
+      if (queue.live(proposeDedupeKey(id))) {
+        return c.json({ error: "A proposal is being built for this release; try again when it finishes" }, 409);
+      }
+      if (!clearMappingOverride(db, id, releaseMbid)) return c.json({ error: "not found" }, 404);
+      const job = latestProposal(db, id)?.releaseMbid === releaseMbid ? rebuild(id) : null;
+      const res: MappingOverrideResponse = { job: job ? toJobDto(job) : null };
+      return c.json(res);
     })
     // Search terms (D63): saved, then the release is identified again with them. Nothing is written.
     .put("/releases/:id{[0-9]+}/search-terms", async (c) => {

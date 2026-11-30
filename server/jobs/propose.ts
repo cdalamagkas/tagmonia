@@ -49,6 +49,7 @@ import type { Cited } from "../providers/musicbrainz/client.ts";
 import { mbidSchema, type MbRelease, type MbReleaseExtras, type MbWork } from "../providers/musicbrainz/schema.ts";
 import { buildEvidence } from "./identify.ts";
 import { getEvidenceLink, setEvidenceLink } from "../db/repo/evidence.ts";
+import { getMappingOverride } from "../db/repo/mapping_overrides.ts";
 import { youtubeRelease } from "../proposal/youtube_release.ts";
 import { applyEvidence, youtubeMatch } from "../proposal/evidence.ts";
 import { parseYouTubeUrl, type YouTubeEvidence, type YouTubeLink } from "../providers/youtube.ts";
@@ -220,11 +221,15 @@ async function proposeFromMusicBrainz(
   }
 
   // Map the files as they are now, not as identification saw them: a rescan may have changed them.
+  // The user's pairing, when there is one, wins (D89); a merged release keeps the pairing made for its old id.
   const files = found.files.filter((f) => !f.readError);
+  const override = getMappingOverride(deps.db, found.release.id, rel.value.id) ??
+    getMappingOverride(deps.db, found.release.id, releaseMbid);
   const { mapping } = scoreRelease(
     buildEvidence(found.release.mbid, files),
     toReleaseView(rel.value),
     DEFAULT_SCORING,
+    override,
   );
   const proposed = tagsFromMusicBrainz({
     release: rel.value,
