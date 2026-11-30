@@ -8,6 +8,8 @@ import { normalizeBarcode, normalizeCatno } from "./release.ts";
 import type {
   CandidateEvidence,
   FileEvidence,
+  MappingOverride,
+  ReleaseTrack,
   ReleaseView,
   ScoredRelease,
   SignalName,
@@ -106,13 +108,41 @@ interface PairSignals {
 }
 
 /**
+ * The release's tracks as a stored mapping knows them, so the user's pairing can be shown without looking
+ * the release up again (D89). Null for a mapping stored before every track kept its id, title and length.
+ */
+export function tracksOfMapping(m: TrackMapping): ReleaseTrack[] | null {
+  const tracks: ReleaseTrack[] = [];
+  for (const p of m.pairs) {
+    if (p.title === undefined) return null;
+    tracks.push({ ...p, title: p.title, lengthMs: p.lengthMs ?? null });
+  }
+  for (const t of m.unmatchedTracks) {
+    if (t.trackId === undefined || t.recordingId === undefined) return null;
+    tracks.push({ ...t, lengthMs: t.lengthMs ?? null, trackId: t.trackId, recordingId: t.recordingId });
+  }
+  return tracks
+    .map(({ medium, position, title, lengthMs, trackId, recordingId }) => ({
+      medium,
+      position,
+      title,
+      lengthMs,
+      trackId,
+      recordingId,
+    }))
+    .sort((a, b) => a.medium - b.medium || a.position - b.position);
+}
+
+/**
  * Maps files to release tracks with the Hungarian algorithm on duration,
  * title and position, so files in the wrong order still map (§8.3). Pairs that
- * share nothing are left unmapped rather than forced.
+ * share nothing are left unmapped rather than forced. The user's pairing, when
+ * given, is taken as it is (D89): costs are still computed, so its fits show.
  */
 export function mapTracks(
   files: FileEvidence[],
-  release: ReleaseView,
+  release: Pick<ReleaseView, "tracks">,
+  override?: MappingOverride,
 ): { mapping: TrackMapping; pairs: PairSignals[] } {
   const singleMedium = new Set(release.tracks.map((t) => t.medium)).size === 1;
   const sig: PairSignals[][] = [];
@@ -144,13 +174,23 @@ export function mapTracks(
     });
   });
 
-  const assigned = assign(cost);
+  let assigned: number[];
+  if (override) {
+    const trackOf = new Map<number, number>();
+    for (const o of override) {
+      const j = release.tracks.findIndex((t) => t.trackId === o.trackId);
+      if (o.fileId !== null && j >= 0) trackOf.set(o.fileId, j);
+    }
+    assigned = files.map((f) => trackOf.get(f.fileId) ?? -1);
+  } else {
+    assigned = assign(cost);
+  }
   const mapping: TrackMapping = { pairs: [], unmappedFiles: [], unmatchedTracks: [] };
   const pairs: PairSignals[] = [];
   const usedTracks = new Set<number>();
   assigned.forEach((j, i) => {
     // A pair this poor is a different song; showing it as unmapped is more honest (§8.3).
-    if (j < 0 || cost[i][j] > 0.75) {
+    if (j < 0 || (!override && cost[i][j] > 0.75)) {
       mapping.unmappedFiles.push(files[i].fileId);
       return;
     }
@@ -163,11 +203,22 @@ export function mapTracks(
       trackId: t.trackId,
       recordingId: t.recordingId,
       cost: Math.round(cost[i][j] * 1000) / 1000,
+      title: t.title,
+      lengthMs: t.lengthMs,
     });
     pairs.push(sig[i][j]);
   });
   release.tracks.forEach((t, j) => {
-    if (!usedTracks.has(j)) mapping.unmatchedTracks.push({ medium: t.medium, position: t.position, title: t.title });
+    if (!usedTracks.has(j)) {
+      mapping.unmatchedTracks.push({
+        medium: t.medium,
+        position: t.position,
+        title: t.title,
+        lengthMs: t.lengthMs,
+        trackId: t.trackId,
+        recordingId: t.recordingId,
+      });
+    }
   });
   return { mapping, pairs };
 }
@@ -229,8 +280,9 @@ export function scoreRelease(
   ev: CandidateEvidence,
   r: ReleaseView,
   cfg: ScoringConfig = DEFAULT_SCORING,
+  override?: MappingOverride,
 ): ScoredRelease {
-  const { mapping, pairs } = mapTracks(ev.files, r);
+  const { mapping, pairs } = mapTracks(ev.files, r, override);
   const n = ev.files.length;
   const titledFiles = ev.files.filter((f) => fileTitle(f)).length;
   const fingerprinted = ev.files.filter((f) => f.acoustidRecordingIds?.length);

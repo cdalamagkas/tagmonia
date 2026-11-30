@@ -68,13 +68,30 @@ export interface MappedPair {
   recordingId: string;
   /** 0 = perfect, 1 = nothing in common. */
   cost: number;
+  /** The release track's title and length, so the review shows both sides of the pair (§8.3). Absent on matches stored before they were kept. */
+  title?: string;
+  lengthMs?: number | null;
 }
 
 export interface TrackMapping {
   pairs: MappedPair[];
   unmappedFiles: number[];
-  unmatchedTracks: { medium: number; position: number; title: string }[];
+  unmatchedTracks: {
+    medium: number;
+    position: number;
+    title: string;
+    lengthMs?: number | null;
+    /** Kept so the user can put a file on this track (D89); absent on matches stored before. */
+    trackId?: string;
+    recordingId?: string;
+  }[];
 }
+
+/**
+ * The user's pairing for one release (§8.3, D89): every release track with the file on it, or none.
+ * It replaces the automatic mapping whole; a file it does not place is left off the release.
+ */
+export type MappingOverride = { trackId: string; fileId: number | null }[];
 
 export type MatchMethod = "existing_mbid" | "barcode" | "catno" | "text" | "fingerprint" | "manual";
 

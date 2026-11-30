@@ -3,6 +3,7 @@ import { assert, assertEquals } from "@std/assert";
 import { join } from "node:path";
 import type { Db } from "../../server/db/db.ts";
 import { getCover } from "../../server/db/repo/covers.ts";
+import { setMappingOverride } from "../../server/db/repo/mapping_overrides.ts";
 import { reconcileUnit, setAcoustidId, upsertFile } from "../../server/db/repo/library.ts";
 import { latestProposal, providerMatches } from "../../server/db/repo/proposals.ts";
 import { enqueueIdentify, registerIdentifyJob } from "../../server/jobs/identify.ts";
@@ -108,6 +109,25 @@ Deno.test("the AcoustID ID fingerprinting found for a file is proposed with the 
   assertEquals(rows.map((r) => [r.fileId, r.proposed, r.status, r.origin]), [
     [files[0].id, "aaaaaaaa-0000-4000-8000-000000000001", "added", "acoustid"],
   ]);
+});
+
+Deno.test("the user's track mapping decides which file gets which track's tags (D89)", async () => {
+  const { db, queue, id } = await setup();
+  const files = (db.prepare("SELECT id FROM library_file ORDER BY path").all() as { id: number }[]).map((f) => f.id);
+  const tracks = release.media[0].tracks!;
+  // The first two files swapped, the last one left off the release.
+  setMappingOverride(db, id, BEETHOVEN_5, [
+    { trackId: tracks[0].id, fileId: files[1] },
+    { trackId: tracks[1].id, fileId: files[0] },
+    { trackId: tracks[2].id, fileId: files[2] },
+    { trackId: tracks[3].id, fileId: null },
+  ], 1);
+  enqueuePropose(queue, id, BEETHOVEN_5, "user");
+  await queue.drain();
+  const p = latestProposal(db, id)!;
+  const tn = (fileId: number) => p.fields.find((f) => f.fileId === fileId && f.field === "tracknumber")?.proposed;
+  assertEquals([tn(files[0]), tn(files[1]), tn(files[2])], [2, 1, 3]);
+  assertEquals(p.unmappedFiles, [files[3]]);
 });
 
 Deno.test("rebuilding replaces the unwritten proposal instead of piling up", async () => {

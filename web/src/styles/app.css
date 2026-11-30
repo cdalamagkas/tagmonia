@@ -1620,3 +1620,23 @@ textarea.tm-ignore {
   gap: 8px 20px;
   margin: 0;
 }
+
+/* Track mapping (§8.3): rows to check stand out; a file name may be long and must wrap, not widen the page. */
+.tm-mapping tr.tm-mapping-off td {
+  background: var(--tm-warn-bg);
+}
+.tm-mapping-file {
+  overflow-wrap: anywhere;
+}
+.tm-mapping-warn {
+  color: var(--tm-warn);
+  font-weight: 600;
+}
+.tm-mapping tr.tm-mapping-changed td {
+  background: var(--tm-ok-bg);
+}
+.tm-mapping-select {
+  font: inherit;
+  max-width: 100%;
+  width: 100%;
+}

@@ -344,7 +344,23 @@ export interface MatchDto {
   /** The files name this release (MBID, barcode or catalog number) (D38). */
   pinned: boolean;
   summary: EditionSummary;
+  /** The user's pairing when there is one (userMapping), else the automatic one (§8.3). */
   mapping: TrackMapping;
+  /** The mapping is the user's (D89); the score is still identification's. */
+  userMapping: boolean;
+  /** The stored mapping knows every track, so the user can change it (D89); false until identified again. */
+  remappable: boolean;
+}
+
+/** PUT /api/library/releases/:id/mapping (D89): every release track with the file on it, or none. */
+export interface MappingOverrideRequest {
+  releaseMbid: string;
+  pairs: { trackId: string; fileId: number | null }[];
+}
+
+/** The proposal being rebuilt with the new pairing, when it is for this release. */
+export interface MappingOverrideResponse {
+  job: JobDto | null;
 }
 
 /** One row of the edition picker (§8.2). */
