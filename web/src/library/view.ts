@@ -1,7 +1,7 @@
 /**
  * The library page's view (D75): which root and folder, which status, which order, what search. It lives in the URL
- * (`/?root=library&folder=Soundtracks&status=ready&sort=album&q=…`), so Back from a release returns to it and a view
- * can be bookmarked. Pure, so it is unit-tested without a browser.
+ * (`/?root=library&folder=Soundtracks&status=ready&sort=album&q=…&page=2`), so Back from a release returns to it and a
+ * view can be bookmarked. Pure, so it is unit-tested without a browser.
  */
 import type { ReleaseSort, ReleaseStatusFilter } from "../../../shared/types.ts";
 
@@ -12,9 +12,24 @@ export interface LibraryView {
   status: ReleaseStatusFilter | null;
   sort: ReleaseSort;
   q: string;
+  /** 1-based (D90). */
+  page: number;
+  /** Releases per page; one of PAGE_SIZES. */
+  size: number;
 }
 
-export const DEFAULT_VIEW: LibraryView = { root: "library", folder: "", status: null, sort: "artist", q: "" };
+export const PAGE_SIZES = [25, 50, 100, 200] as const;
+const DEFAULT_SIZE = 50;
+
+export const DEFAULT_VIEW: LibraryView = {
+  root: "library",
+  folder: "",
+  status: null,
+  sort: "artist",
+  q: "",
+  page: 1,
+  size: DEFAULT_SIZE,
+};
 
 export const STATUS_OPTIONS: { value: ReleaseStatusFilter; label: string }[] = [
   { value: "ready", label: "Changes ready" },
@@ -41,12 +56,16 @@ export function parseView(search: string): LibraryView {
   const p = new URLSearchParams(search);
   const status = p.get("status");
   const sort = p.get("sort");
+  const page = Number(p.get("page"));
+  const size = Number(p.get("size"));
   return {
     root: p.get("root") === "inbox" ? "inbox" : "library",
     folder: (p.get("folder") ?? "").replace(/^\/+|\/+$/g, ""),
     status: status && STATUSES.has(status) ? status as ReleaseStatusFilter : null,
     sort: sort && SORTS.has(sort) ? sort as ReleaseSort : "artist",
     q: (p.get("q") ?? "").slice(0, 200),
+    page: Number.isInteger(page) && page >= 1 ? page : 1,
+    size: (PAGE_SIZES as readonly number[]).includes(size) ? size : DEFAULT_SIZE,
   };
 }
 
@@ -58,6 +77,8 @@ export function viewSearch(v: LibraryView): string {
   if (v.status) p.set("status", v.status);
   if (v.sort !== "artist") p.set("sort", v.sort);
   if (v.q.trim()) p.set("q", v.q.trim());
+  if (v.page > 1) p.set("page", String(v.page));
+  if (v.size !== DEFAULT_SIZE) p.set("size", String(v.size));
   const s = p.toString();
   return s ? `?${s}` : "";
 }
@@ -74,4 +95,24 @@ export function crumbs(v: Pick<LibraryView, "root" | "folder">): { label: string
 export function ancestors(folder: string): string[] {
   const parts = folder ? folder.split("/") : [];
   return parts.map((_, i) => parts.slice(0, i).join("/"));
+}
+
+/**
+ * A change to what the view shows (folder, status, sort, search, page size) starts again at its first page: page 3 of
+ * one filter means nothing in another.
+ */
+export function refine(v: LibraryView, change: Partial<Omit<LibraryView, "page">>): LibraryView {
+  return { ...v, ...change, page: 1 };
+}
+
+/** How many pages `total` releases fill; at least one, so an empty view is "page 1 of 1". */
+export function pageCount(total: number, size: number): number {
+  return Math.max(1, Math.ceil(total / size));
+}
+
+/** "51–100 of 312": the releases a page shows, 1-based; null when there are none. */
+export function pageRange(page: number, size: number, total: number): { from: number; to: number } | null {
+  const from = (page - 1) * size + 1;
+  if (total <= 0 || from > total) return null;
+  return { from, to: Math.min(page * size, total) };
 }

@@ -1,7 +1,7 @@
 /**
  * The library (docs/proposals/library-and-settings.md, D75): the folder tree beside the releases of the selected
  * folder and below, searched, filtered by status and sorted. The view lives in the URL, so Back from a release
- * returns to it.
+ * returns to it. The list is shown a page at a time (D90).
  */
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import type { BulkRequest, BulkResponse, LibrarySummary, ReleaseList, ReleaseSummary } from "../../../shared/types.ts";
@@ -13,9 +13,18 @@ import { StatusBadge } from "../components/Identification.tsx";
 import { CoverImage } from "../components/CoverImage.tsx";
 import { ChangesBadge } from "../components/ChangesBadge.tsx";
 import { FolderTree } from "../components/FolderTree.tsx";
-import { crumbs, type LibraryView, parseView, SORT_OPTIONS, STATUS_OPTIONS, viewSearch } from "../library/view.ts";
-
-const PAGE = 50;
+import {
+  crumbs,
+  type LibraryView,
+  PAGE_SIZES,
+  pageCount,
+  pageRange,
+  parseView,
+  refine,
+  SORT_OPTIONS,
+  STATUS_OPTIONS,
+  viewSearch,
+} from "../library/view.ts";
 
 export function LibraryPage() {
   const [summary, setSummary] = useState<LibrarySummary | null>(null);
@@ -23,6 +32,8 @@ export function LibraryPage() {
   const [list, setList] = useState<{ items: ReleaseSummary[]; total: number; counts: ReleaseList["counts"] } | null>(
     null,
   );
+  /** The top of the list, scrolled to when the page changes from the pager at the bottom. */
+  const listTop = useRef<HTMLElement>(null);
   const [search, setSearch] = useState(view.q);
   const [error, setError] = useState<string | null>(null);
   /** The tree drawer on narrow screens. */
@@ -38,14 +49,16 @@ export function LibraryPage() {
   const [bulkResult, setBulkResult] = useState<{ action: BulkRequest["action"]; res: BulkResponse } | null>(null);
   const [bulkBusy, setBulkBusy] = useState(false);
 
-  const load = useCallback(async (v: LibraryView, offset: number) => {
+  const load = useCallback(async (v: LibraryView) => {
     try {
-      const page = await api.releases(v, offset, PAGE);
-      setList((prev) => ({
-        items: offset === 0 || !prev ? page.items : [...prev.items, ...page.items],
-        total: page.total,
-        counts: page.counts,
-      }));
+      const page = await api.releases(v, (v.page - 1) * v.size, v.size);
+      // Past the end (releases went away, or an old bookmark): go to the last page there is.
+      const last = pageCount(page.total, v.size);
+      if (page.items.length === 0 && v.page > last) {
+        setView((cur) => cur === v ? { ...v, page: last } : cur);
+        return;
+      }
+      setList({ items: page.items, total: page.total, counts: page.counts });
       setError(null);
     } catch (e) {
       setError((e as Error).message);
@@ -76,18 +89,27 @@ export function LibraryPage() {
   useEffect(() => {
     const target = `/${viewSearch(view)}`;
     if (location.pathname + location.search !== target) history.replaceState(null, "", target);
-    load(view, 0);
-    // A selection belongs to the view it was made in.
+    load(view);
+  }, [view]);
+
+  // A selection belongs to the view it was made in, but not to one page of it: ticks on several pages add up.
+  const filterKey = viewSearch({ ...view, page: 1 });
+  useEffect(() => {
     setSelected(new Set());
     setAllInView(false);
     setConfirmWrite(false);
     setConfirmSubmit(false);
-  }, [view]);
+  }, [filterKey]);
+
+  const goToPage = (page: number, scroll: boolean) => {
+    setView((v) => ({ ...v, page }));
+    if (scroll) listTop.current?.scrollIntoView({ block: "start" });
+  };
 
   // Typing searches after a pause.
   useEffect(() => {
     if (search === view.q) return;
-    const t = setTimeout(() => setView((v) => ({ ...v, q: search })), 250);
+    const t = setTimeout(() => setView((v) => refine(v, { q: search })), 250);
     return () => clearTimeout(t);
   }, [search]);
 
@@ -101,7 +123,7 @@ export function LibraryPage() {
     const inboxChanged = lastInboxScan.current !== undefined && inboxScan !== lastInboxScan.current;
     if (summary) lastInboxScan.current = inboxScan;
     if ((wasActive.current && !active) || inboxChanged) {
-      load(view, 0);
+      load(view);
       setChanged((n) => n + 1);
     }
     wasActive.current = active;
@@ -146,7 +168,7 @@ export function LibraryPage() {
   };
 
   const select = (root: LibraryView["root"], folder: string) => {
-    setView((v) => ({ ...v, root, folder }));
+    setView((v) => refine(v, { root, folder }));
     setDrawer(false);
   };
 
@@ -158,6 +180,9 @@ export function LibraryPage() {
   const items = list?.items ?? [];
   const total = list?.total ?? 0;
   const loadedAll = items.length > 0 && items.every((r) => selected.has(r.id));
+  const pages = pageCount(total, view.size);
+  const range = pageRange(view.page, view.size, total);
+  const pager = (bottom: boolean) => <Pager page={view.page} pages={pages} onPage={(p) => goToPage(p, bottom)} />;
   const chosen = allInView ? total : selected.size;
   const jobs = summary?.jobs;
 
@@ -217,7 +242,7 @@ export function LibraryPage() {
           <FolderTree roots={roots} selected={view} refresh={changed} onSelect={select} />
         </aside>
 
-        <section class="tm-card tm-library-list">
+        <section class="tm-card tm-library-list" ref={listTop}>
           <button
             type="button"
             class="tm-button tm-secondary tm-small tm-drawer-toggle"
@@ -254,7 +279,7 @@ export function LibraryPage() {
               <select
                 value={view.status ?? ""}
                 onChange={(e) =>
-                  setView((v) => ({ ...v, status: (e.currentTarget.value || null) as LibraryView["status"] }))}
+                  setView((v) => refine(v, { status: (e.currentTarget.value || null) as LibraryView["status"] }))}
               >
                 <option value="">All{counts ? ` (${counts.all})` : ""}</option>
                 {STATUS_OPTIONS.map((o) => (
@@ -269,7 +294,7 @@ export function LibraryPage() {
               <span>Sort</span>
               <select
                 value={view.sort}
-                onChange={(e) => setView((v) => ({ ...v, sort: e.currentTarget.value as LibraryView["sort"] }))}
+                onChange={(e) => setView((v) => refine(v, { sort: e.currentTarget.value as LibraryView["sort"] }))}
               >
                 {SORT_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
               </select>
@@ -417,13 +442,14 @@ export function LibraryPage() {
           )}
           {loadedAll && !allInView && total > items.length && (
             <p class="tm-small-note">
-              All {items.length} shown are selected.{" "}
+              All {items.length} on this page are selected.{" "}
               <button type="button" class="tm-linklike tm-small-link" onClick={() => setAllInView(true)}>
                 Select all {total} in this view
               </button>
             </p>
           )}
 
+          {pages > 1 && pager(false)}
           {list && items.length === 0
             ? (
               <p class="tm-muted">
@@ -442,11 +468,17 @@ export function LibraryPage() {
                       <th class="tm-col-check">
                         <input
                           type="checkbox"
-                          aria-label="Select all shown"
+                          aria-label="Select all on this page"
                           checked={allInView || loadedAll}
                           onChange={(e) => {
+                            // Only this page's releases: ticks on other pages stay.
+                            const next = new Set(allInView ? [] : selected);
+                            for (const r of items) {
+                              if (e.currentTarget.checked) next.add(r.id);
+                              else next.delete(r.id);
+                            }
                             setAllInView(false);
-                            setSelected(e.currentTarget.checked ? new Set(items.map((r) => r.id)) : new Set());
+                            setSelected(next);
                           }}
                         />
                       </th>
@@ -508,23 +540,54 @@ export function LibraryPage() {
               </div>
             )}
           {list && (
-            <p class="tm-muted tm-small-note">
-              {view.status && counts ? `${total} of ${counts.all}` : total} release
-              {(view.status && counts ? counts.all : total) === 1 ? "" : "s"}
-              {view.folder ? ` in ${here}` : ""}
-            </p>
-          )}
-          {items.length < total && (
-            <button
-              type="button"
-              class="tm-button tm-secondary tm-more"
-              onClick={() => load(view, items.length)}
-            >
-              Show more ({total - items.length} left)
-            </button>
+            <div class="tm-pager-row">
+              <p class="tm-muted tm-small-note">
+                {range && pages > 1 ? `${range.from}–${range.to} of ` : ""}
+                {view.status && counts ? `${total} of ${counts.all}` : total} release
+                {(view.status && counts ? counts.all : total) === 1 ? "" : "s"}
+                {view.folder ? ` in ${here}` : ""}
+              </p>
+              {pages > 1 && pager(true)}
+              {total > PAGE_SIZES[0] && (
+                <label class="tm-inline-field">
+                  <span>Per page</span>
+                  <select
+                    value={view.size}
+                    onChange={(e) => setView((v) => refine(v, { size: Number(e.currentTarget.value) }))}
+                  >
+                    {PAGE_SIZES.map((n) => <option key={n} value={n}>{n}</option>)}
+                  </select>
+                </label>
+              )}
+            </div>
           )}
         </section>
       </div>
     </main>
+  );
+}
+
+/** First, previous, "Page 2 of 7", next, last. */
+function Pager({ page, pages, onPage }: { page: number; pages: number; onPage: (page: number) => void }) {
+  const button = (label: string, to: number, text: string) => (
+    <button
+      type="button"
+      class="tm-button tm-secondary tm-small"
+      aria-label={label}
+      title={label}
+      disabled={to === page || to < 1 || to > pages}
+      onClick={() => onPage(to)}
+    >
+      {text}
+    </button>
+  );
+  return (
+    <nav class="tm-pager" aria-label="Pages">
+      {button("First page", 1, "«")}
+      {button("Previous page", page - 1, "‹ Previous")}
+      <span class="tm-muted" aria-current="page">Page {page} of {pages}</span>
+      {button("Next page", page + 1, "Next ›")}
+      {button("Last page", pages, "»")}
+    </nav>
   );
 }

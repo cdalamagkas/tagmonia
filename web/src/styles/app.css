@@ -143,9 +143,6 @@ a:hover {
   background: var(--tm-header-raised);
   color: #fff;
 }
-.tm-more {
-  margin-top: 12px;
-}
 .tm-form {
   display: flex;
   flex-direction: column;
@@ -1186,6 +1183,27 @@ main.tm-wide {
   gap: 8px 16px;
   align-items: center;
   margin-bottom: 12px;
+}
+.tm-pager-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 12px;
+}
+.tm-pager-row .tm-small-note {
+  margin: 0;
+}
+.tm-pager {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin-bottom: 12px;
+}
+.tm-pager-row .tm-pager {
+  margin-bottom: 0;
 }
 .tm-library-controls .tm-search {
   flex: 1 1 240px;
