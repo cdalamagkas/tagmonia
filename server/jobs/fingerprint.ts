@@ -63,7 +63,7 @@ export function registerFingerprintJob(queue: JobQueue, deps: FingerprintJobDeps
     const matched = acoustidIds(deps.db, files.map((f) => f.fileId)).size;
     const rebuilt = matched > 0 ? rebuildProposal(deps.db, deps.queue, p.data.candidateId) : null;
     return { files: files.length, matched, rebuilding: !!rebuilt };
-  });
+  }, { retry: true });
 }
 
 export function enqueueFingerprint(queue: JobQueue, candidateId: number): Job {

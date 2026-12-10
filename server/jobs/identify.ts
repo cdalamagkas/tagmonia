@@ -142,7 +142,7 @@ export function registerIdentifyJob(queue: JobQueue, deps: IdentifyJobDeps): voi
       if (final) saveIdentifyError(deps.db, candidateId, e instanceof Error ? e.message : String(e), now());
       throw e;
     }
-  });
+  }, { retry: true });
 }
 
 export function identifyDedupeKey(candidateId: number): string {

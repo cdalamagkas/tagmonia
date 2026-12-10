@@ -6,12 +6,15 @@ export type Route =
   | { page: "library" }
   | { page: "release"; id: number }
   | { page: "settings"; section: SettingsSection }
+  /** What Tagmonia works on (D91); the filter lives in the query string. */
+  | { page: "activity" }
   /** Where MusicBrainz's release editor sends the browser after a submission (§12.2). */
   | { page: "mbCallback"; submission: number }
   | { page: "notFound" };
 
 export function parseRoute(pathname: string): Route {
   if (pathname === "/" || pathname === "") return { page: "library" };
+  if (/^\/activity\/?$/.test(pathname)) return { page: "activity" };
   const st = /^\/settings(?:\/([a-z-]+))?\/?$/.exec(pathname);
   if (st) {
     const section = settingsSection(st[1]);

@@ -104,6 +104,61 @@ export interface ScanResultDto {
 
 export type ScanJobDto = JobDto<ScanProgressDto, ScanResultDto>;
 
+// ---- activity (D91)
+
+/** Which jobs the Activity page lists (D91). */
+export type ActivityFilter = "active" | "failed" | "finished" | "all";
+
+/** A job as the Activity page shows it (D91). */
+export interface ActivityJobDto {
+  id: number;
+  kind: string;
+  state: JobState;
+  /** Attempts made so far, of at most `maxAttempts`. */
+  attempts: number;
+  maxAttempts: number;
+  /** What the job works on: a release (null id when it has gone since), a provider; null for library-wide work. */
+  subject: { releaseId: number | null; name: string } | null;
+  progress: unknown;
+  /** The last attempt's error: of a failed job, or of a queued one waiting to try again. */
+  error: string | null;
+  createdAt: number;
+  startedAt: number | null;
+  finishedAt: number | null;
+  /** A queued job does not start before this (a retry waiting out its delay). */
+  runAfter: number;
+  /** Running: when it was claimed or last reported progress. */
+  progressAt: number | null;
+  /** Running, with no sign of life for `stallAfterMs`: possibly stuck. */
+  stalled: boolean;
+  /** Running, and asked to stop: it does at its next check. */
+  cancelRequested: boolean;
+  /** Failed, and of a kind that can be run again as it was. */
+  canRetry: boolean;
+}
+
+/** GET /api/jobs/status: what the nav shows next to Activity (D91). */
+export interface ActivityStatus {
+  running: number;
+  queued: number;
+  /** Failed in the last 24 hours. */
+  failed: number;
+  /** The newest failed job; the nav marks failures newer than the last one the user saw. */
+  lastFailedId: number | null;
+}
+
+/** GET /api/jobs (D91). */
+export interface ActivityResponse {
+  items: ActivityJobDto[];
+  total: number;
+  /** Queued jobs by kind, most first. */
+  queuedByKind: { kind: string; count: number }[];
+  status: ActivityStatus;
+  /** The server's clock, so durations do not depend on the browser's. */
+  now: number;
+  stallAfterMs: number;
+}
+
 // ---- library browser (Phase 1, read-only)
 
 export interface LibrarySummary {
@@ -114,8 +169,6 @@ export interface LibrarySummary {
   readOnly: boolean;
   /** Most recent scan job, running or finished. */
   scan: ScanJobDto | null;
-  /** The music server told to rescan after writes (§13); null when none is configured. */
-  musicServer: MusicServerStatus | null;
   /**
    * The inbox (D57): null when TAGMONIA_INBOX_DIR is not set; else how many albums wait in it, and its last scan
    * on its own (when the watcher saw new files settle, D60).
@@ -143,14 +196,6 @@ export interface BulkResponse {
   /** Releases left alone, and why (at most 100 listed). */
   skipped: { id: number; name: string; reason: string }[];
   skippedTotal: number;
-}
-
-export interface MusicServerStatus {
-  name: "jellyfin";
-  /** Library refreshed after writes; null = all libraries. */
-  library: string | null;
-  /** Latest refresh request, queued, running or finished. */
-  lastRefresh: JobDto | null;
 }
 
 /** A release candidate (§6.1 `candidate`): files believed to form one release. */

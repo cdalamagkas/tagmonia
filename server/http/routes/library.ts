@@ -28,7 +28,6 @@ import {
   type StoredFile,
 } from "../../db/repo/library.ts";
 import { enqueueScan, INBOX_SCAN_JOB, SCAN_JOB } from "../../jobs/scan.ts";
-import { REFRESH_JOB } from "../../jobs/refresh.ts";
 import { identificationState, matchesFor, type StoredMatch } from "../../db/repo/matches.ts";
 import { buildEvidence, enqueueIdentify, identifyDedupeKey } from "../../jobs/identify.ts";
 import { mapTracks, tracksOfMapping } from "../../identify/score.ts";
@@ -292,8 +291,6 @@ export interface LibraryRouteDeps {
   db: Db;
   queue: JobQueue;
   readOnly: boolean;
-  /** Jellyfin, when configured now (§13); credentials can change at runtime (D46). */
-  musicServer?: () => Promise<{ name: "jellyfin"; library: string | null } | null>;
   /** Read per request, so the UI shows the thresholds the scores were judged by. */
   thresholds: () => { auto: number; review: number };
   /** The releases' current covers (D50); null = none served. */
@@ -391,11 +388,9 @@ export function libraryRoutes(deps: LibraryRouteDeps) {
   /** Builds the release's latest proposal again from the same source, so a changed evidence link shows. */
   const rebuild = (id: number): Job | null => rebuildProposal(db, queue, id);
   return new Hono<AuthEnv>()
-    .get("/summary", async (c) => {
+    .get("/summary", (c) => {
       const scan = queue.latest(SCAN_JOB);
       const inboxScan = queue.latest(INBOX_SCAN_JOB);
-      const refresh = queue.latest(REFRESH_JOB);
-      const server = deps.musicServer ? await deps.musicServer() : null;
       const { inboxReleases, ...counts } = librarySummary(db);
       const body: LibrarySummary = {
         ...counts,
@@ -404,7 +399,6 @@ export function libraryRoutes(deps: LibraryRouteDeps) {
           : null,
         readOnly: deps.readOnly,
         scan: scan ? (toJobDto(scan) as ScanJobDto) : null,
-        musicServer: server ? { ...server, lastRefresh: refresh ? toJobDto(refresh) : null } : null,
         jobs: liveJobs(db),
       };
       return c.json(body);
@@ -850,16 +844,4 @@ export function libraryRoutes(deps: LibraryRouteDeps) {
     })
     // Scanning only reads the library, so it is allowed in read-only mode.
     .post("/scan", (c) => c.json(toJobDto(enqueueScan(queue)) as ScanJobDto, 202));
-}
-
-export function jobRoutes(queue: JobQueue) {
-  return new Hono<AuthEnv>()
-    .get("/:id{[0-9]+}", (c) => {
-      const j = queue.get(Number(c.req.param("id")));
-      return j ? c.json(toJobDto(j)) : c.json({ error: "not found" }, 404);
-    })
-    .post("/:id{[0-9]+}/cancel", (c) => {
-      const j = queue.cancel(Number(c.req.param("id")));
-      return j ? c.json(toJobDto(j)) : c.json({ error: "not found" }, 404);
-    });
 }

@@ -122,6 +122,20 @@ Key properties:
 - **Provider responses are cached as snapshots**, so a proposal can be re-derived and edit notes can cite what was seen at the time.
 - **The browser, not the server, talks to the MusicBrainz release editor.** The server never holds MusicBrainz credentials.
 
+### 3.1 Activity (D91)
+
+The **Activity** page (`/activity`, in the nav before Settings) shows what the job queue is doing:
+
+- **Running and queued:** the running job first, then the queue in the order it will run, plus a count of queued jobs by kind. Each job shows what it works on: a release, linked (found through the payload's `candidateId`, `proposalId`, `batchId` or `submissionId`), a provider, or nothing for library-wide work. A queued job that failed an attempt shows the error and when it tries again.
+- **Failed, Finished, All:** newest first, with the error and how many attempts were made.
+- **Possibly stuck:** a running job with no sign of life for 10 minutes is flagged and the page explains that every other job waits behind it. A job's last sign of life is when it was claimed or last reported progress (`job.progress_at`). The page offers **Cancel**. When a job was asked to stop and has not, the page says that restarting Tagmonia frees the queue.
+- **Run again:** a failed job of a kind registered with `retry` is queued again with its payload, dedupe key and attempts. These kinds are scans, identify, propose, fingerprint, the AcoustID status check, the Jellyfin refresh and a provider's Test. Writes, undos and submissions are not retried here: they are run again from the release, where their checks are made.
+- **Nav:** the Activity link shows how many jobs are running or queued, and a dot when a job failed after the last failure the user looked at. The browser keeps that job's id in `localStorage`.
+
+The Library header keeps the library's facts (counts, read-only mode, the last scan's outcome) apart from work in progress, which is one "Working: …" line linking to Activity.
+
+Old jobs are pruned once a day: finished and cancelled after 30 days, failed after 90. The newest job of each kind and dedupe key always stays, because the library's last scan and a release's last fingerprint or propose error are read from it.
+
 ---
 
 ## 4. Technology stack
@@ -198,7 +212,8 @@ tagmonia/
 │   │   ├── migrations/        # 0001_init.sql, ...
 │   │   └── repo/              # typed data-access functions
 │   ├── jobs/
-│   │   ├── queue.ts           # persistent queue, retries, cancellation
+│   │   ├── queue.ts           # persistent queue, retries, cancellation, pruning
+│   │   ├── activity.ts        # jobs as the Activity page shows them (§3.1)
 │   │   ├── scan.ts
 │   │   ├── identify.ts
 │   │   ├── enrich.ts
@@ -230,7 +245,7 @@ tagmonia/
 │       └── jellyfin.ts
 ├── web/                       # Preact SPA
 │   ├── src/
-│   │   ├── pages/             # Library, Review, Providers, Submit, Settings
+│   │   ├── pages/             # Library, Release, Activity, Settings
 │   │   ├── components/
 │   │   └── api.ts             # typed client generated from server types
 │   └── vite.config.ts
@@ -1084,6 +1099,7 @@ Accepted and built 2026-11-25, after Phase 5 part 2, in four PRs (the Changes ta
 | D88 | 2026-11-30 | **Track mapping shows both sides.** Each matched pair keeps the release track's title and length (absent on matches stored earlier; shown again after identifying anew), and the Match tab lists every track beside its file, by file name and by the file's current title, track-number tag and length, with weak fits, missing tracks and extra files in place in one table. A file's name and tags can disagree (another program rewrote the tags), so neither alone confirms a pairing. Manual reassignment followed in D89. |
 | D89 | 2026-11-30 | **Track mapping set by hand** (§8.3). A dropdown per release track, not drag and drop: it works by keyboard and on a phone, and with long or multi-disc releases; each option names the file and its current tags, since either can be wrong. A choice of a file already on another track swaps them; edits are a draft until saved, so one rebuild of the proposal follows several swaps. Stored per candidate and release (`mapping_override`, migration 0024) as the complete pairing, which outlives identify runs; files it does not place are left off. It is applied where the mapping is used (the identification DTO, over the stored match; the MusicBrainz propose job), not in identification, so saving it never changes a score or a status. Stored mappings now keep every track's id, title and length (unmatched tracks too), so the pairing is shown without a new lookup; older matches must be identified again first. Provider and YouTube proposals keep the automatic mapping. |
 | D90 | 2026-12-10 | **The library list is paginated** (issue #73). Pages replace "Show more": First, Previous, "Page 2 of 7", Next and Last above and below the table, "51–100 of 312 releases" under it, and 25, 50 (the default), 100 or 200 per page (the list API's limit is 200). The page and its size are part of the view in the URL (`page`, `size`, left out when 1 and 50), so Back from a release returns to the same page; changing the folder, status, sort, search or page size goes back to page 1, and a page past the end (releases went away) shows the last one. A selection holds across the pages of one view, so ticks on several pages add up; "select all on this page" changes only that page | Keeping "Show more" (a long list grows without end, and Back from a release lost how far it had been opened); infinite scroll (the same, and the footer is unreachable) | The server already took `offset` and `limit`, so nothing changed there |
+| D91 | 2026-12-10 | **Activity page** (issue #74, §3.1): `/activity`, in the nav before Settings, lists running and queued jobs in the order they will run, and failed, finished or all jobs newest first. Each job shows what it works on, its attempts and its error. A running job with no sign of life (claim or progress, the new `job.progress_at`) for 10 minutes is flagged as possibly stuck and can be cancelled. **Run again** for failed jobs of kinds registered `retry` (scans, identify, propose, fingerprint, AcoustID status check, Jellyfin refresh, provider Test), with their payload, dedupe key and attempts. A failed write, undo or submission links to its release instead. The nav shows the number of live jobs and a dot for a failure newer than the last one seen (kept in `localStorage`). The Library header keeps facts only (counts, read-only mode, the last scan's outcome), with work in progress in one "Working: …" line linking to Activity. The static "Jellyfin: … refreshed after each write" and "The inbox is watched…" sentences are dropped, and `LibrarySummary.musicServer` with them; Jellyfin refreshes and inbox scans show on Activity. Jobs are pruned daily: done and cancelled after 30 days, failed after 90, never the newest of a kind and dedupe key | A log viewer; a stalled limit per kind; retry for every kind; keeping every job forever; keeping the notes in Settings | Maintainer request (issue #74): no way to see what Tagmonia works on, whether a job failed and why, or whether the queue is stuck; and the Library header mixed updates with static notes. Maintainer choices (2026-12-10): drop the static notes, retry only kinds that are safe to repeat without their button's checks (a write retried blindly could act on a stale proposal; an AcoustID submit could send the same fingerprints twice, D81), prune after 30 days. Only a scan reports progress, so a single, generous threshold is used: an identification can legitimately wait minutes on rate limits (§9.3). The last job per kind and key is kept because the summary and the release page read `latest`/`lastWithKey` (a month-old last scan would otherwise read "Never scanned"). |
 
 ---
 

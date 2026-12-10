@@ -201,7 +201,7 @@ export function registerAcoustIdSubmitJobs(queue: JobQueue, deps: AcoustIdSubmit
       enqueueCheck(deps.queue, candidateId, round + 1, now() + Math.min(FIRST_CHECK_MS * 2 ** (round + 1), 3_600_000));
     }
     return { pending };
-  }, { first: true });
+  }, { first: true, retry: true });
 }
 
 /** How the status checks of a release's submissions stand, for the Files tab (D81). */

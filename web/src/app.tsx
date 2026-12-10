@@ -1,5 +1,5 @@
 import { useEffect, useState } from "preact/hooks";
-import type { AuthState } from "../../shared/types.ts";
+import type { ActivityStatus, AuthState } from "../../shared/types.ts";
 import { api, setUnauthorizedHandler } from "./api.ts";
 import { AuthPage } from "./pages/AuthPage.tsx";
 import { LibraryPage } from "./pages/LibraryPage.tsx";
@@ -7,6 +7,8 @@ import { ReleasePage } from "./pages/ReleasePage.tsx";
 import { navigate, onLinkClick, useRoute } from "./router.ts";
 import { MbCallbackPage } from "./pages/MbCallbackPage.tsx";
 import { SettingsPage } from "./pages/settings/SettingsLayout.tsx";
+import { ActivityPage } from "./pages/ActivityPage.tsx";
+import { hasNewFailure, onFailuresSeen, seenFailure } from "./activity.ts";
 
 export function App() {
   const [auth, setAuth] = useState<AuthState | null>(null);
@@ -45,6 +47,7 @@ export function App() {
   } else if (route.page === "library") body = <LibraryPage />;
   else if (route.page === "release") body = <ReleasePage id={route.id} />;
   else if (route.page === "settings") body = <SettingsPage section={route.section} />;
+  else if (route.page === "activity") body = <ActivityPage />;
   else if (route.page === "mbCallback") body = <MbCallbackPage submission={route.submission} />;
   else {body = (
       <main>
@@ -62,6 +65,7 @@ export function App() {
         </a>
         {auth?.user && (
           <nav class="tm-nav">
+            <ActivityLink current={route.page === "activity"} />
             <a
               href="/settings"
               onClick={onLinkClick}
@@ -80,5 +84,48 @@ export function App() {
       </header>
       {body}
     </>
+  );
+}
+
+/**
+ * Activity in the nav (D91): how many jobs are running or queued, and a dot when a job failed since the user last
+ * looked at the failures. Polled while signed in: often while work goes on, rarely otherwise.
+ */
+function ActivityLink({ current }: { current: boolean }) {
+  const [status, setStatus] = useState<ActivityStatus | null>(null);
+  const [seen, setSeen] = useState(seenFailure);
+  const [tick, setTick] = useState(0);
+
+  useEffect(() => onFailuresSeen(() => setSeen(seenFailure())), []);
+  useEffect(() => {
+    let stop = false;
+    api.activityStatus().then((s) => !stop && setStatus(s), () => {});
+    return () => {
+      stop = true;
+    };
+  }, [tick]);
+  useEffect(() => {
+    const busy = !!status && status.running + status.queued > 0;
+    const t = setTimeout(() => setTick((n) => n + 1), busy ? 5000 : 30_000);
+    return () => clearTimeout(t);
+  }, [status]);
+
+  const live = status ? status.running + status.queued : 0;
+  const failed = hasNewFailure(status, seen);
+  return (
+    <a href="/activity" onClick={onLinkClick} class="tm-nav-link" aria-current={current ? "page" : undefined}>
+      Activity
+      {live > 0 && (
+        <span class="tm-nav-count">
+          {live}
+          <span class="tm-sr">&nbsp;jobs running or queued</span>
+        </span>
+      )}
+      {failed && (
+        <span class="tm-nav-dot" title="A job failed">
+          <span class="tm-sr">a job failed</span>
+        </span>
+      )}
+    </a>
   );
 }

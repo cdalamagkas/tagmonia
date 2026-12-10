@@ -22,7 +22,8 @@ import type { Logger } from "../log.ts";
 import { namingOf, type Settings } from "../settings.ts";
 import { type AuthEnv, authRoutes, originGuard, requireCsrf, requireSession, trustedHeaderSession } from "./auth.ts";
 import { healthRoutes } from "./routes/health.ts";
-import { jobRoutes, libraryRoutes } from "./routes/library.ts";
+import { libraryRoutes } from "./routes/library.ts";
+import { jobRoutes } from "./routes/jobs.ts";
 import { writeRoutes } from "./routes/writes.ts";
 import { reviewRoutes } from "./routes/review.ts";
 import { submissionRoutes } from "./routes/submission.ts";
@@ -110,10 +111,6 @@ export function createApp(ctx: AppContext): Hono<AuthEnv> {
       db,
       queue,
       readOnly: config.readOnly,
-      musicServer: async () =>
-        (await ctx.creds.configured("jellyfin"))
-          ? { name: "jellyfin", library: (await ctx.creds.get("jellyfin")).library ?? null }
-          : null,
       thresholds: () => ({ auto: ctx.settings.identify.autoThreshold, review: ctx.settings.identify.reviewThreshold }),
       fingerprints: () => ctx.creds.configured("acoustid"),
       acoustidUserKey: async () => !!(await ctx.creds.get("acoustid")).userKey,
@@ -130,7 +127,7 @@ export function createApp(ctx: AppContext): Hono<AuthEnv> {
         : null,
     }),
   );
-  app.route("/api/jobs", jobRoutes(queue));
+  app.route("/api/jobs", jobRoutes(db, queue));
   app.route("/api", writeRoutes({ db, queue, readOnly: config.readOnly }));
   app.route(
     "/api",

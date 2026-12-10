@@ -1658,3 +1658,47 @@ textarea.tm-ignore {
   max-width: 100%;
   width: 100%;
 }
+
+/* Activity (D91): a stalled job stands out; an error message may be long and must wrap, not widen the page. */
+.tm-warning {
+  color: var(--tm-warn);
+  background: var(--tm-warn-bg);
+  border: 1px solid var(--tm-warn-border);
+  border-radius: var(--tm-radius);
+  padding: 10px 14px;
+}
+.tm-activity tr.tm-row-stalled td {
+  background: var(--tm-warn-bg);
+}
+.tm-job-error {
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.tm-activity .tm-actions-cell {
+  white-space: nowrap;
+  text-align: right;
+}
+.tm-activity .tm-actions-cell .tm-button + .tm-button {
+  margin-left: 8px;
+}
+.tm-nav-count {
+  display: inline-block;
+  min-width: 1.4em;
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  text-align: center;
+  background: var(--tm-on-navy-muted);
+  color: var(--tm-header);
+}
+.tm-nav-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-left: 6px;
+  border-radius: 50%;
+  background: var(--tm-orange);
+  vertical-align: middle;
+}
