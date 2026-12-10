@@ -177,7 +177,7 @@ export function registerProposeJob(queue: JobQueue, deps: ProposeJobDeps): void 
     }
     const { releaseMbid, server } = parsed.data;
     return await proposeFromMusicBrainz(deps, { releaseMbid, server, chosenBy }, found, contentHash, now, signal);
-  });
+  }, { retry: true });
 }
 
 /**

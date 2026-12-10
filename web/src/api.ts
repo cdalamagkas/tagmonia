@@ -1,5 +1,8 @@
 /** Typed API client. DTO shapes come only from shared/types.ts. */
 import {
+  type ActivityFilter,
+  type ActivityResponse,
+  type ActivityStatus,
   type ApiError,
   type AuthState,
   type BulkRequest,
@@ -184,4 +187,12 @@ export const api = {
   identify: (id: number, body: IdentifyRequest = {}) =>
     request<JobDto>("POST", `/api/library/releases/${id}/identify`, body),
   cancelJob: (id: number) => request<ScanJobDto>("POST", `/api/jobs/${id}/cancel`),
+  /** The Activity page (D91): jobs by filter, a page at a time. */
+  activity: (filter: ActivityFilter, offset: number, limit: number) =>
+    request<ActivityResponse>(
+      "GET",
+      `/api/jobs?${new URLSearchParams({ filter, offset: `${offset}`, limit: `${limit}` })}`,
+    ),
+  activityStatus: () => request<ActivityStatus>("GET", "/api/jobs/status"),
+  retryJob: (id: number) => request<JobDto>("POST", `/api/jobs/${id}/retry`),
 };

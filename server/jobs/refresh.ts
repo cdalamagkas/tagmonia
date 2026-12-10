@@ -60,7 +60,7 @@ export function registerRefreshJob(
     }
     deps.logger.info("Jellyfin refreshed", { albums: albums.size, library: library ?? "(all libraries)" });
     return { server: "jellyfin", library, albums: [...albums] };
-  });
+  }, { retry: true });
 }
 
 /** Records the written album folders and makes sure a refresh is queued. */

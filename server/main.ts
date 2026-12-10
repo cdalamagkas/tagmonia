@@ -226,6 +226,13 @@ async function main() {
     logger,
   });
   queue.start();
+  // Old finished jobs go once a day (D91); the Activity page shows what remains.
+  const pruneJobs = () => {
+    const n = queue.prune();
+    if (n) logger.info("old jobs pruned", { count: n });
+  };
+  pruneJobs();
+  const jobPrune = setInterval(pruneJobs, 86_400_000);
 
   // New music in the inbox is scanned once it settles (D60); nothing is written by itself.
   const watcher = config.inboxDir
@@ -288,6 +295,7 @@ async function main() {
   const shutdown = async () => {
     logger.info("shutting down");
     clearInterval(purge);
+    clearInterval(jobPrune);
     await watcher?.stop();
     await server.shutdown();
     await queue.stop();

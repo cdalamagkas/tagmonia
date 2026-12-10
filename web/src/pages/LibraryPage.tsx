@@ -7,7 +7,8 @@ import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import type { BulkRequest, BulkResponse, LibrarySummary, ReleaseList, ReleaseSummary } from "../../../shared/types.ts";
 import { api } from "../api.ts";
 import { folderLabel } from "../format.ts";
-import { inboxScanActive, MusicServerStatus, scanActive, ScanStatus } from "../components/ScanStatus.tsx";
+import { inboxScanActive, scanActive, ScanStatus } from "../components/ScanStatus.tsx";
+import { workingOn } from "../activity.ts";
 import { onLinkClick } from "../router.ts";
 import { StatusBadge } from "../components/Identification.tsx";
 import { CoverImage } from "../components/CoverImage.tsx";
@@ -184,7 +185,7 @@ export function LibraryPage() {
   const range = pageRange(view.page, view.size, total);
   const pager = (bottom: boolean) => <Pager page={view.page} pages={pages} onPage={(p) => goToPage(p, bottom)} />;
   const chosen = allInView ? total : selected.size;
-  const jobs = summary?.jobs;
+  const work = summary ? workingOn(summary) : [];
 
   return (
     <main class="tm-wide">
@@ -207,26 +208,14 @@ export function LibraryPage() {
             </p>
           )}
           {summary && <ScanStatus summary={summary} />}
-          {summary?.inbox && (
-            <p class="tm-muted tm-small-note">
-              {inboxScanActive(summary)
-                ? "New music arrived in the inbox: scanning it…"
-                : "The inbox is watched: new albums appear here by themselves once they finish copying."}
-            </p>
-          )}
-          {summary && <MusicServerStatus summary={summary} />}
-          {jobs && jobs.identify + jobs.write + jobs.fingerprint + jobs.submit > 0 && (
-            <p class="tm-muted tm-small-note" role="status">
-              {[
-                jobs.identify ? `Identifying ${jobs.identify} release${jobs.identify === 1 ? "" : "s"}…` : "",
-                jobs.write ? `Writing ${jobs.write} release${jobs.write === 1 ? "" : "s"}…` : "",
-                jobs.fingerprint
-                  ? `Fingerprinting ${jobs.fingerprint} release${jobs.fingerprint === 1 ? "" : "s"}…`
-                  : "",
-                jobs.submit ? `Submitting fingerprints of ${jobs.submit} release${jobs.submit === 1 ? "" : "s"}…` : "",
-              ].filter(Boolean).join(" · ")}
-            </p>
-          )}
+          {/* What is happening now, apart from the facts above (D91); the details are on the Activity page. */}
+          <p class="tm-muted tm-small-note" role="status">
+            {work.length > 0 && (
+              <>
+                Working: {work.join(" · ")} · <a href="/activity" onClick={onLinkClick}>Activity</a>
+              </>
+            )}
+          </p>
         </div>
         <div class="tm-actions">
           {active

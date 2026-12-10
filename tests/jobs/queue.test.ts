@@ -1,5 +1,5 @@
 import { assert, assertEquals } from "@std/assert";
-import { JobQueue, PermanentJobError } from "../../server/jobs/queue.ts";
+import { type Job, JobQueue, KEEP_FAILED_MS, KEEP_FINISHED_MS, PermanentJobError } from "../../server/jobs/queue.ts";
 import { registerWriteJobs } from "../../server/jobs/write.ts";
 import { registerProviderTestJob } from "../../server/jobs/provider_test.ts";
 import { registerFollowUpJob, registerSubmissionJobs } from "../../server/jobs/submission.ts";
@@ -158,5 +158,116 @@ Deno.test("jobs the user started and waits on do not wait behind identification 
   for (const k of kinds) ids.push(queue.enqueue(k, {}).id);
   await queue.drain();
   assertEquals(seen, kinds.map(() => "failed"), "all had run when the older identification started");
+  db.close();
+});
+
+Deno.test("a running job's last sign of life is its start, then its last progress (D91)", async () => {
+  const { db, queue, advance } = await setup();
+  let mid: Job | undefined;
+  let afterProgress: Job | undefined;
+  queue.register("slow", ({ job, progress }) => {
+    mid = queue.get(job.id);
+    advance(5_000);
+    progress({ seen: 1 });
+    afterProgress = queue.get(job.id);
+    return Promise.resolve(null);
+  });
+  queue.enqueue("slow");
+  await queue.drain();
+  assertEquals(mid!.progressAt, mid!.startedAt);
+  assertEquals(afterProgress!.progressAt, mid!.startedAt! + 5_000);
+  db.close();
+});
+
+Deno.test("a failed job runs again only if its kind allows it, with its payload and key (D91)", async () => {
+  const { db, queue } = await setup();
+  queue.register("identify", () => Promise.reject(new PermanentJobError("no answer")), { retry: true });
+  queue.register("write", () => Promise.reject(new PermanentJobError("disk full")));
+  const id = queue.enqueue("identify", { candidateId: 7 }, { dedupeKey: "identify:7", maxAttempts: 2 });
+  const write = queue.enqueue("write", { proposalId: 1 }, { dedupeKey: "write:1", maxAttempts: 1 });
+  assertEquals(queue.retry(id.id), null, "not failed yet");
+  await queue.drain();
+  assertEquals([queue.retryable("identify"), queue.retryable("write")], [true, false]);
+  assertEquals(queue.retry(write.id), null, "a write is run again from its release, with its checks");
+
+  const again = queue.retry(id.id)!;
+  assert(again.id !== id.id);
+  assertEquals([again.state, again.payload, again.dedupeKey, again.maxAttempts, again.attempts], [
+    "queued",
+    { candidateId: 7 },
+    "identify:7",
+    2,
+    0,
+  ]);
+  assertEquals(queue.retry(id.id)!.id, again.id, "twice gives the same live job");
+  db.close();
+});
+
+Deno.test("the active list shows the running job, then the queue in the order it will run (D91)", async () => {
+  const { db, queue } = await setup();
+  queue.register("write", () => Promise.resolve(null), { first: true });
+  let listed: number[] = [];
+  queue.register("identify", () => {
+    listed = queue.list("active").items.map((j) => j.id);
+    return new Promise(() => {}); // keeps running while the list is read
+  });
+  const a = queue.enqueue("identify", {});
+  const b = queue.enqueue("identify", {});
+  queue.drain();
+  await Promise.resolve();
+  const w = queue.enqueue("write", {});
+  const page = queue.list("active");
+  assertEquals(page.items.map((j) => j.id), [a.id, w.id, b.id]);
+  assertEquals(page.total, 3);
+  assertEquals(listed, [a.id, b.id]);
+  assertEquals(queue.list("active", 1, 1).items.map((j) => j.id), [w.id]);
+  assertEquals(queue.queuedByKind(), [{ kind: "identify", count: 1 }, { kind: "write", count: 1 }]);
+  db.close();
+});
+
+Deno.test("failed and finished lists are newest first; counts cover the last day's failures (D91)", async () => {
+  const { db, queue, advance } = await setup();
+  queue.register("ok", () => Promise.resolve(null));
+  queue.register("bad", () => Promise.reject(new PermanentJobError("x")));
+  const f1 = queue.enqueue("bad", {});
+  await queue.drain();
+  advance(2 * 86_400_000);
+  const ok = queue.enqueue("ok", {});
+  const f2 = queue.enqueue("bad", {});
+  await queue.drain();
+  queue.enqueue("ok", {}, { runAfter: 10 ** 12 });
+  assertEquals(queue.list("failed").items.map((j) => j.id), [f2.id, f1.id]);
+  assertEquals(queue.list("finished").items.map((j) => j.id), [ok.id]);
+  assertEquals(queue.list("all").total, 4);
+  const now = queue.get(f2.id)!.finishedAt!;
+  assertEquals(queue.counts(now - 86_400_000), { running: 0, queued: 1, failed: 1, lastFailedId: f2.id });
+  db.close();
+});
+
+Deno.test("pruning drops old finished jobs but keeps the newest of each kind and key (D91)", async () => {
+  const { db, queue, advance } = await setup();
+  queue.register("scan", () => Promise.resolve(null));
+  queue.register("identify", () => Promise.reject(new PermanentJobError("x")));
+  const oldScan = queue.enqueue("scan", {}, { dedupeKey: "scan" });
+  await queue.drain();
+  const lastScan = queue.enqueue("scan", {}, { dedupeKey: "scan" });
+  const oldFail = queue.enqueue("identify", {}, { dedupeKey: "identify:1" });
+  await queue.drain();
+  const newerFail = queue.enqueue("identify", {}, { dedupeKey: "identify:1" });
+  const otherFail = queue.enqueue("identify", {}, { dedupeKey: "identify:2" });
+  await queue.drain();
+  const waiting = queue.enqueue("scan", {}, { runAfter: 10 ** 13 });
+
+  advance(KEEP_FINISHED_MS + 1);
+  assertEquals(queue.prune(), 1);
+  assertEquals(queue.get(oldScan.id), undefined, "an older scan goes after 30 days");
+  assert(queue.get(lastScan.id), "the last scan stays: the library shows when it ran");
+  assert(queue.get(oldFail.id), "failures stay 90 days");
+
+  advance(KEEP_FAILED_MS);
+  assertEquals(queue.prune(), 1);
+  assertEquals(queue.get(oldFail.id), undefined);
+  assert(queue.get(newerFail.id) && queue.get(otherFail.id), "each release keeps its last failure");
+  assertEquals(queue.get(waiting.id)?.state, "queued", "live jobs are never pruned");
   db.close();
 });

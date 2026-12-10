@@ -23,6 +23,10 @@ export interface Job {
   createdAt: number;
   startedAt: number | null;
   finishedAt: number | null;
+  /** Last sign of life of a running job: when it was claimed or last reported progress (D91). */
+  progressAt: number | null;
+  /** Cancel was asked while it ran; it stops at the handler's next check of its signal. */
+  cancelRequested: boolean;
 }
 
 export interface JobContext {
@@ -62,6 +66,7 @@ interface JobRow {
   created_at: number;
   started_at: number | null;
   finished_at: number | null;
+  progress_at: number | null;
 }
 
 function parse(s: string | null): unknown {
@@ -84,8 +89,22 @@ function toJob(r: JobRow): Job {
     createdAt: r.created_at,
     startedAt: r.started_at,
     finishedAt: r.finished_at,
+    progressAt: r.progress_at,
+    cancelRequested: r.cancel_requested === 1,
   };
 }
+
+/** Which jobs the Activity page lists (D91). */
+export type JobFilter = "active" | "failed" | "finished" | "all";
+
+export interface JobPage {
+  items: Job[];
+  total: number;
+}
+
+/** How long finished jobs are kept (D91): long enough to look back at a failure, not forever. */
+export const KEEP_FINISHED_MS = 30 * 86_400_000;
+export const KEEP_FAILED_MS = 90 * 86_400_000;
 
 export interface JobQueueOptions {
   logger: Logger;
@@ -102,6 +121,8 @@ export class JobQueue {
   #handlers = new Map<string, JobHandler>();
   /** Kinds claimed before every other queued job (D76). */
   #first = new Set<string>();
+  /** Kinds whose failed jobs the user may run again as they were (D91). */
+  #retry = new Set<string>();
   #running = false;
   #loop?: Promise<void>;
   #wake?: () => void;
@@ -117,11 +138,92 @@ export class JobQueue {
    * `first`: queued jobs of this kind run before any other queued job, oldest first among them. For short work the
    * user started and is waiting on (a write, an undo), which would otherwise wait behind a long backlog of
    * background identification. A job already running is never interrupted.
+   *
+   * `retry`: a failed job of this kind can be queued again with the same payload from the Activity page (D91). Only
+   * for work that is safe to repeat without the checks its button makes: not a write, an undo or a submission.
    */
-  register(kind: string, handler: JobHandler, opts: { first?: boolean } = {}): void {
+  register(kind: string, handler: JobHandler, opts: { first?: boolean; retry?: boolean } = {}): void {
     this.#handlers.set(kind, handler);
     if (opts.first) this.#first.add(kind);
     else this.#first.delete(kind);
+    if (opts.retry) this.#retry.add(kind);
+    else this.#retry.delete(kind);
+  }
+
+  /** A failed job of this kind may be run again as it was (D91). */
+  retryable(kind: string): boolean {
+    return this.#retry.has(kind);
+  }
+
+  /**
+   * Queues a failed job again with its payload, dedupe key and attempts (D91). Returns the new job, or the live
+   * one holding the same key; null when the job is not a failed one of a retryable kind.
+   */
+  retry(id: number): Job | null {
+    const j = this.get(id);
+    if (!j || j.state !== "failed" || !this.#retry.has(j.kind)) return null;
+    return this.enqueue(j.kind, j.payload, {
+      ...(j.dedupeKey ? { dedupeKey: j.dedupeKey } : {}),
+      maxAttempts: j.maxAttempts,
+    });
+  }
+
+  /**
+   * Jobs for the Activity page (D91). Active: the running job, then the queued ones in the order they will run.
+   * The others newest first.
+   */
+  list(filter: JobFilter, offset = 0, limit = 50): JobPage {
+    const where = {
+      active: "state IN ('queued', 'running')",
+      failed: "state = 'failed'",
+      finished: "state IN ('done', 'cancelled')",
+      all: "1",
+    }[filter];
+    const order = filter === "active"
+      ? "state = 'running' DESC, kind IN (SELECT value FROM json_each(?)) DESC, run_after, id"
+      : "id DESC";
+    const args = filter === "active" ? [JSON.stringify([...this.#first])] : [];
+    const rows = this.#db.prepare(`SELECT * FROM job WHERE ${where} ORDER BY ${order} LIMIT ? OFFSET ?`).all(
+      ...args,
+      limit,
+      offset,
+    ) as unknown as JobRow[];
+    const total = (this.#db.prepare(`SELECT count(*) n FROM job WHERE ${where}`).get() as { n: number }).n;
+    return { items: rows.map(toJob), total };
+  }
+
+  /** Queued and running jobs by kind, and how many failed since a time. */
+  counts(failedSince: number): { running: number; queued: number; failed: number; lastFailedId: number | null } {
+    const r = this.#db.prepare(
+      `SELECT count(*) FILTER (WHERE state = 'running') running,
+              count(*) FILTER (WHERE state = 'queued') queued,
+              count(*) FILTER (WHERE state = 'failed' AND finished_at >= ?) failed,
+              max(id) FILTER (WHERE state = 'failed') last_failed
+       FROM job WHERE state IN ('queued', 'running', 'failed')`,
+    ).get(failedSince) as { running: number; queued: number; failed: number; last_failed: number | null };
+    return { running: r.running, queued: r.queued, failed: r.failed, lastFailedId: r.last_failed };
+  }
+
+  /** Queued jobs by kind, most first. */
+  queuedByKind(): { kind: string; count: number }[] {
+    return this.#db.prepare(
+      "SELECT kind, count(*) count FROM job WHERE state = 'queued' GROUP BY kind ORDER BY count DESC, kind",
+    ).all() as { kind: string; count: number }[];
+  }
+
+  /**
+   * Deletes finished jobs past their keeping time (D91). The newest job of each kind and dedupe key stays, whatever
+   * its age: the library's "last scanned", a release's last fingerprint or propose error are read from it.
+   */
+  prune(): number {
+    const now = this.#opts.now();
+    return Number(
+      this.#db.prepare(
+        `DELETE FROM job
+         WHERE ((state IN ('done', 'cancelled') AND finished_at < ?) OR (state = 'failed' AND finished_at < ?))
+           AND id NOT IN (SELECT max(id) FROM job GROUP BY kind, coalesce(dedupe_key, ''))`,
+      ).run(now - KEEP_FINISHED_MS, now - KEEP_FAILED_MS).changes,
+    );
   }
 
   /** Enqueues a job, or returns the live job with the same dedupe key. */
@@ -241,11 +343,11 @@ export class JobQueue {
   #claim(): JobRow | undefined {
     const now = this.#opts.now();
     return this.#db.prepare(
-      `UPDATE job SET state = 'running', attempts = attempts + 1, started_at = ?, error = NULL
+      `UPDATE job SET state = 'running', attempts = attempts + 1, started_at = ?, progress_at = ?, error = NULL
        WHERE id = (SELECT id FROM job WHERE state = 'queued' AND run_after <= ?
                    ORDER BY kind IN (SELECT value FROM json_each(?)) DESC, run_after, id LIMIT 1)
        RETURNING *`,
-    ).get(now, now, JSON.stringify([...this.#first])) as JobRow | undefined;
+    ).get(now, now, now, JSON.stringify([...this.#first])) as JobRow | undefined;
   }
 
   async #runOne(): Promise<boolean> {
@@ -300,7 +402,7 @@ export class JobQueue {
     const now = this.#opts.now();
     if (now - this.#lastProgressWrite < 250) return;
     this.#lastProgressWrite = now;
-    this.#db.prepare("UPDATE job SET progress = ? WHERE id = ?").run(JSON.stringify(value), id);
+    this.#db.prepare("UPDATE job SET progress = ?, progress_at = ? WHERE id = ?").run(JSON.stringify(value), now, id);
   }
 
   #finish(id: number, state: JobState, result: unknown, error: string | null): void {

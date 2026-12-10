@@ -11,18 +11,14 @@ export function inboxScanActive(s: LibrarySummary | null): boolean {
   return !!j && (j.state === "queued" || j.state === "running");
 }
 
+/**
+ * The last scan's outcome: a fact about the library. A scan queued or running is work in progress, shown with the
+ * rest of it in the header's work line (D91).
+ */
 export function ScanStatus({ summary }: { summary: LibrarySummary }) {
   const scan = summary.scan;
   if (!scan) return <span class="tm-muted">Never scanned</span>;
-  if (scan.state === "queued") return <span class="tm-muted">Scan queued…</span>;
-  if (scan.state === "running") {
-    const p = scan.progress;
-    return (
-      <span class="tm-muted" aria-live="polite">
-        Scanning… {p ? `${p.seen} files found, ${p.read} read${p.phase === "grouping" ? ", grouping" : ""}` : ""}
-      </span>
-    );
-  }
+  if (scan.state === "queued" || scan.state === "running") return null;
   if (scan.state === "failed") return <span class="tm-error">Last scan failed: {scan.error}</span>;
   if (scan.state === "cancelled") return <span class="tm-muted">Last scan cancelled</span>;
   const r = scan.result;
@@ -36,20 +32,4 @@ export function ScanStatus({ summary }: { summary: LibrarySummary }) {
     ].filter(Boolean).join(", ")
     : "";
   return <span class="tm-muted">Scanned {when(scan.finishedAt)}{notes && ` · ${notes}`}</span>;
-}
-
-/** "Jellyfin: refreshed MusicTest at …" under the scan status (§13). */
-export function MusicServerStatus({ summary }: { summary: LibrarySummary }) {
-  const m = summary.musicServer;
-  if (!m) return null;
-  const where = m.library ? `the ${m.library} library` : "all libraries";
-  const j = m.lastRefresh;
-  let text = `Jellyfin: ${where} is refreshed after each write`;
-  if (j?.state === "queued") text = `Jellyfin: refresh of ${where} queued`;
-  else if (j?.state === "running") text = `Jellyfin: refreshing ${where}…`;
-  else if (j?.state === "done") text = `Jellyfin: ${where} refreshed ${when(j.finishedAt)}`;
-  else if (j?.state === "failed") {
-    return <p class="tm-error">Jellyfin refresh failed: {j.error}</p>;
-  }
-  return <p class="tm-muted">{text}</p>;
 }

@@ -68,8 +68,8 @@ export function registerScanJob(queue: JobQueue, deps: ScanJobDeps): void {
     deps.afterScan?.();
     return result;
   };
-  queue.register(SCAN_JOB, (ctx) => run(ctx, true));
-  queue.register(INBOX_SCAN_JOB, (ctx) => run(ctx, false));
+  queue.register(SCAN_JOB, (ctx) => run(ctx, true), { retry: true });
+  queue.register(INBOX_SCAN_JOB, (ctx) => run(ctx, false), { retry: true });
 }
 
 export function enqueueScan(queue: JobQueue) {
