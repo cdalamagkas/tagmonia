@@ -1,6 +1,6 @@
 # Development/test toolchain image. All local tooling runs here so nothing is
 # installed on the host (see README "Development").
-FROM denoland/deno:debian-2.9.8
+FROM denoland/deno:debian-2.9.9
 
 # ffmpeg: fixture generation. python3-mutagen: reference tag writer for fixtures
 # and the production TagIO sidecar (D7). libchromaprint-tools: fpcalc.
