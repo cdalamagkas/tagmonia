@@ -55,6 +55,7 @@ export type ActionId =
   | "match" // open the Match tab
   | "resolve" // open the Changes tab at the conflicts
   | "submission" // open the Add to MusicBrainz panel
+  | "cancelSubmission" // stop the local MusicBrainz submission, keeping written tags
   | "editor" // open MusicBrainz's release editor (the submission is ready)
   | "retry"; // check MusicBrainz again after a failed submission check
 
@@ -133,7 +134,9 @@ function submissionStatus(s: ReleaseState): ReleaseStatus | null {
     : { id: h.primary.id === "panel" ? "submission" : h.primary.id, label: h.primary.label };
   const secondary: Action[] = [];
   if (n > 0 && primary?.id !== "write" && !p!.stale) secondary.push(write);
-  if (p?.state === "written") {
+  if (sub.state === "ready" || sub.state === "seeded" || sub.state === "failed") {
+    secondary.push({ id: "cancelSubmission", label: "Cancel submission" });
+  } else if (sub.state === "returned" && p?.state === "written") {
     const batch = undoableBatch(s.history);
     if (batch && !pr.readOnly) secondary.push({ id: "undo", label: "Undo" });
   }

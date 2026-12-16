@@ -297,6 +297,33 @@ function sub(over: Partial<SubmissionDto> = {}): SubmissionDto {
   };
 }
 
+Deno.test("cancel a MusicBrainz submission without undoing a written release, then start again", () => {
+  const written = proposal({
+    state: "written",
+    releaseMbid: null,
+    sourceUrl: "https://www.youtube.com/watch?v=abc",
+    primarySource: "youtube",
+  });
+  const batch = {
+    id: 3,
+    kind: "write",
+    undoable: true,
+    finishedAt: 1_700_000_000_000,
+  } as HistoryResponse["batches"][number];
+  const artist = { name: "X", links: [], mbid: null, via: null, suggestions: [], createUrl: null, addLinksUrl: null };
+  const header = (stage: SubmissionDto["state"]) =>
+    releaseStatus(state({
+      proposal: written,
+      history: { batches: [batch] },
+      submission: sub({ state: stage, artists: [artist, { ...artist, name: "Y" }] }),
+    }));
+  assertEquals(header("ready").primary?.label, "Continue");
+  for (const stage of ["ready", "seeded", "failed"] as const) {
+    assertEquals(header(stage).secondary, [{ id: "cancelSubmission", label: "Cancel submission" }]);
+  }
+  assertEquals(header("abandoned").secondary.map((a) => a.id), ["submission", "undo"]);
+});
+
 Deno.test("a submission under way takes the status line (D52, PR 4)", () => {
   const fromDeezer = proposal({
     releaseMbid: null,
@@ -320,7 +347,7 @@ Deno.test("a submission under way takes the status line (D52, PR 4)", () => {
   const ready = releaseStatus(at({}));
   assertEquals(
     [ready.sentence, ready.primary?.id, ready.secondary.map((a) => a.id)],
-    ["Ready to open the release editor", "editor", ["write"]],
+    ["Ready to open the release editor", "editor", ["write", "cancelSubmission"]],
     "the provider's changes can still be written meanwhile",
   );
   assertEquals(say(at({ state: "seeded" }))[1], "Waiting for you to submit on test.musicbrainz.org");

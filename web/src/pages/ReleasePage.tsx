@@ -390,6 +390,11 @@ export function ReleasePage({ id }: { id: number }) {
       case "submission":
         openPanel(true);
         return scrollTo("tm-add-to-musicbrainz");
+      case "cancelSubmission":
+        return act(async () => {
+          await api.abandonSubmission(data.submission!.id);
+          openPanel(false);
+        });
       case "editor": {
         // Straight from the click, so the browser lets the editor open in a new tab.
         const sub = data.submission!;
