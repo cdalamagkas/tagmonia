@@ -283,3 +283,23 @@ Deno.test("an artist MusicBrainz lacks: an Add artist link and suggestions; a ch
     await t.queue.drain();
     assertEquals((await latest()).state, "ready");
   }, { artistLinked: false }));
+
+Deno.test("cancelling before the editor preserves the written proposal for a fresh submission", () =>
+  withApp(async (t, { cookie, csrf }) => {
+    const { proposalId } = seed(t);
+    t.db.prepare("UPDATE proposal SET state = 'written' WHERE id = ?").run(proposalId);
+    const post = (path: string) => t.request(path, { method: "POST", cookie, csrf });
+    const prepare = async () => {
+      const response = await post(`/api/proposals/${proposalId}/submission`);
+      assertEquals(response.status, 202);
+      const { id } = await response.json() as SubmissionDto;
+      await t.queue.drain();
+      assertEquals(getSubmission(t.db, id)?.state, "ready");
+      return id;
+    };
+    const first = await prepare();
+    assertEquals((await post(`/api/submissions/${first}/abandon`)).status, 204);
+    assertEquals(getSubmission(t.db, first)?.state, "abandoned");
+    assertEquals(t.db.prepare("SELECT state FROM proposal WHERE id = ?").get(proposalId)?.state, "written");
+    assert((await prepare()) !== first);
+  }, { artistLinked: false }));

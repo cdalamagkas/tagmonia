@@ -555,9 +555,13 @@ export function AddToMusicBrainz(
             type="button"
             class="tm-button tm-secondary"
             disabled={busy}
-            onClick={() => act(() => api.abandonSubmission(sub.id))}
+            onClick={() =>
+              act(async () => {
+                await api.abandonSubmission(sub.id);
+                onClose();
+              })}
           >
-            Cancel the submission
+            Cancel submission
           </button>
         </div>
       )}
