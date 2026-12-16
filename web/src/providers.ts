@@ -31,12 +31,16 @@ export type ProviderStatus = { label: string; tone: "ok" | "error" | "muted" | "
  * check in progress, then the last check's result.
  */
 export function providerStatus(
-  p: Pick<ProviderDto, "enabled" | "configured" | "health"> & { fields: { optional: boolean }[]; test: unknown },
+  p: Pick<ProviderDto, "enabled" | "configured" | "health" | "restartPending"> & {
+    fields: { optional: boolean }[];
+    test: unknown;
+  },
 ): ProviderStatus {
   const needsCredentials = p.fields.some((f) => !f.optional);
   if (needsCredentials && !p.configured) return { label: "not set up", tone: "muted" };
   if (p.enabled === false) return { label: "off", tone: "muted" };
   if (p.test) return { label: "checking…", tone: "info" };
+  if (p.restartPending && (!p.health || p.health.ok)) return { label: "restart needed", tone: "info" };
   if (!p.health) return { label: "not checked", tone: "muted" };
   return p.health.ok ? { label: "working", tone: "ok" } : { label: "problem", tone: "error" };
 }

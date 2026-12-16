@@ -117,6 +117,12 @@ function ProviderRow(
           </label>
         )}
       </div>
+      {p.restartPending && (
+        <p class="tm-muted tm-section-note">
+          Tests use saved credentials immediately. Restart Tagmonia to apply changes to {p.name}{" "}
+          lookups, then rebuild any proposals you want to update.
+        </p>
+      )}
       {!open && note?.error && <Note note={note} />}
 
       {open && (

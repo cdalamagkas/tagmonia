@@ -35,6 +35,7 @@ const credentialsBody = z.object({
 export function providerRoutes(deps: ProviderRouteDeps) {
   const { db, queue, creds, settings } = deps;
   // The routes are built once at startup: this is what the running Tagmonia uses for startup-only settings.
+  const pendingCredentials = new Set<string>();
   const atStartup = structuredClone(settings);
   const now = deps.now ?? Date.now;
   return new Hono<AuthEnv>()
@@ -52,6 +53,7 @@ export function providerRoutes(deps: ProviderRouteDeps) {
           tier: p.tier,
           help: p.help,
           restartRequired: !!p.restartRequired,
+          restartPending: pendingCredentials.has(p.id),
           enabled: toggle ?? null,
           configured: await creds.configured(p.id),
           fields: await creds.status(p.id),
@@ -73,6 +75,7 @@ export function providerRoutes(deps: ProviderRouteDeps) {
         if (e instanceof CredentialError) return c.json({ error: e.message }, 400);
         throw e;
       }
+      if (def.restartRequired && Object.keys(body.data.values).length) pendingCredentials.add(def.id);
       // The last health check described the old credentials.
       db.prepare("DELETE FROM provider_status WHERE provider = ?").run(def.id);
       return c.json({ restartRequired: !!def.restartRequired });
