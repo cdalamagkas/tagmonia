@@ -41,7 +41,34 @@ const PROVIDER_MODULES: Record<HarmonyProviderId, () => Promise<{ default: Metad
   musicbrainz: () => import("../../vendor/harmony/providers/MusicBrainz/mod.ts"),
   deezer: () => import("../../vendor/harmony/providers/Deezer/mod.ts"),
   itunes: () => import("../../vendor/harmony/providers/iTunes/mod.ts"),
-  discogs: () => import("../../vendor/harmony/providers/Discogs/mod.ts"),
+  discogs: async () => {
+    const { default: Discogs } = await import("../../vendor/harmony/providers/Discogs/mod.ts");
+    // The pinned Harmony version sends Authentication instead of Authorization (D92).
+    // Keep its rate limiter and snapshot cache, correcting only the outgoing Discogs request.
+    return {
+      default: class extends Discogs {
+        constructor(options: ConstructorParameters<typeof Discogs>[0]) {
+          super(options);
+          const send = this.fetch;
+          this.fetch = async (input, init) => {
+            const headers = new Headers(init?.headers);
+            const auth = headers.get("Authentication");
+            if (auth) {
+              headers.delete("Authentication");
+              headers.set("Authorization", auth);
+            }
+            const response = await send(input, { ...init, headers });
+            if (!response.ok) {
+              this.handleRateLimit(response);
+              await response.body?.cancel();
+              throw new Error(`Discogs answered HTTP ${response.status}`);
+            }
+            return response;
+          };
+        }
+      },
+    };
+  },
   spotify: () => import("../../vendor/harmony/providers/Spotify/mod.ts"),
   tidal: () => import("../../vendor/harmony/providers/Tidal/mod.ts"),
   bandcamp: () => import("../../vendor/harmony/providers/Bandcamp/mod.ts"),
