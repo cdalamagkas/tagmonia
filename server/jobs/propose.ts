@@ -39,6 +39,7 @@ import type { MusicBrainzClient } from "../providers/musicbrainz/client.ts";
 import { creditText } from "../proposal/harmony_tags.ts";
 import { getSearchTerms } from "../db/repo/search_terms.ts";
 import type { CanonicalTags } from "../tagio/mod.ts";
+import { imageInfo } from "../covers/image.ts";
 import { chooseCover, type CoverFetcher } from "../covers/fetch.ts";
 import { folderCoverPath, readFolderCover } from "../covers/folder.ts";
 import type { CoverMode } from "../covers/sources.ts";
@@ -73,6 +74,7 @@ export interface ProposalSettings {
 export interface CoverDeps {
   fetcher: Pick<CoverFetcher, "listing" | "download">;
   mode: () => CoverMode;
+  readFront: (absolutePath: string) => Promise<Uint8Array | undefined>;
   musicDir: string;
   /** The inbox (D58): a cover.jpg for an inbox album is written there, and moves with it. */
   inboxDir?: string | null;
@@ -304,11 +306,42 @@ async function proposeCover(
   release: { id: string; "cover-art-archive"?: { front?: boolean; darkened?: boolean } },
   matches: ProviderMatch[],
   folder: string,
-  files: { pictures: { type: string; mime: string; size: number }[] }[],
+  files: { path: string; pictures: { type: string; mime: string; size: number }[] }[],
   signal?: AbortSignal,
 ): Promise<void> {
   const mode = deps.mode();
-  const { cover, skipped } = await chooseCover(deps.fetcher, release, matches, mode, signal);
+  const choice = await chooseCover(deps.fetcher, release, matches, mode, signal);
+  const { skipped } = choice;
+  let cover = choice.cover;
+  // A preferred source can return a tiny original after a store supplied a larger
+  // fallback. Check one file per distinct front (D49) only for full-size replacements.
+  if (mode === "embed_full" && cover?.embed && embedStatus(cover.embed, files) === "changed") {
+    const source = cover.source;
+    try {
+      const seen = new Set<string>();
+      const roots = await Roots.open(deps.musicDir, deps.inboxDir);
+      for (const file of files) {
+        const front = file.pictures.find((p) => p.type === "front");
+        if (!front) continue;
+        const key = front.mime + ":" + front.size;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const bytes = await deps.readFront(await roots.resolve(file.path));
+        const current = bytes && imageInfo(bytes);
+        if (current && current.width * current.height > cover.embed.width * cover.embed.height) {
+          skipped.push({
+            source,
+            reason: `lower resolution than embedded ${current.width}×${current.height} cover`,
+          });
+          cover = null;
+          break;
+        }
+      }
+    } catch (e) {
+      skipped.push({ source, reason: `cannot check embedded cover: ${(e as Error).message}` });
+      cover = null;
+    }
+  }
   let folderPath: string | null = null, folderCurrent: string | null = null;
   if (cover?.folder) {
     const name = folderFileName(cover.folder.mime);
