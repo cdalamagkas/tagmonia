@@ -172,7 +172,16 @@ async function main() {
     mb,
     search: mb,
     mbFor: submissionClients,
-    covers: { fetcher: covers, mode: () => settings.covers.mode, musicDir: config.musicDir, inboxDir: config.inboxDir },
+    covers: {
+      readFront: async (path) => {
+        const { pictures } = await tagio.read(path, { pictureData: true });
+        return pictures.find((p) => p.type === "front")?.data;
+      },
+      fetcher: covers,
+      mode: () => settings.covers.mode,
+      musicDir: config.musicDir,
+      inboxDir: config.inboxDir,
+    },
     settings: () => settings.proposal,
     logger,
     enrichment: { registry: harmony, enabled: (id) => settings.providers[id].enabled },

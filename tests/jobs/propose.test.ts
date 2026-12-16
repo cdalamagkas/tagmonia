@@ -18,6 +18,7 @@ import { JobQueue } from "../../server/jobs/queue.ts";
 import { nullLogger } from "../../server/log.ts";
 import type { HarmonizedRelease } from "../../server/providers/harmony_adapter.ts";
 import { DEFAULT_IDENTIFY } from "../../server/identify/identify.ts";
+import { fakeJpeg } from "../covers/helpers.ts";
 import { memoryDb } from "../helpers/app.ts";
 import { BEETHOVEN_5, FakeMb, loadRelease, loadWork, SYMPHONY_5 } from "../identify/helpers.ts";
 
@@ -265,6 +266,65 @@ Deno.test("found providers are merged into the fields: fallbacks are marked, dis
   assertEquals(providerMatches(db, p.id).find((m) => m.provider === "discogs")?.status, "found");
 });
 
+Deno.test("full-size identification skips a smaller archive cover across repeated proposals", async () => {
+  const { db, id } = await setup();
+  const music = await Deno.makeTempDir();
+  try {
+    await Deno.mkdir(join(music, "K"));
+    for (const row of db.prepare("SELECT path FROM library_file").all()) {
+      await Deno.writeTextFile(join(music, String(row.path)), "");
+    }
+    const queue = new JobQueue(db, { logger: nullLogger });
+    let edge = 3000;
+    let reads = 0;
+    registerProposeJob(queue, {
+      db,
+      mb: new FakeMb([release]),
+      settings: () => ({ genres: "none", maxGenres: 5 }),
+      logger: nullLogger,
+      covers: {
+        musicDir: music,
+        mode: () => "embed_full",
+        readFront: () => {
+          reads++;
+          return Promise.resolve(fakeJpeg(3000, 3000));
+        },
+        fetcher: {
+          listing: () => Promise.resolve({ images: [{ front: true, image: "archive", thumbnails: {} }] }),
+          download: (url) =>
+            Promise.resolve({
+              url,
+              sha256: "a".repeat(64),
+              mime: "image/jpeg",
+              width: edge,
+              height: edge,
+              size: edge === 3000 ? 1541619 : 23849,
+            }),
+        },
+      },
+    });
+    db.prepare("UPDATE library_file SET pictures = ?").run(
+      JSON.stringify([{ type: "front", mime: "image/jpeg", size: 1541619 }]),
+    );
+    const identify = async (size: number) => {
+      edge = size;
+      enqueuePropose(queue, id, BEETHOVEN_5, "user");
+      await queue.drain();
+      return getCover(db, latestProposal(db, id)!.id)!;
+    };
+    assertEquals((await identify(3000)).embedStatus, "unchanged");
+    assertEquals(reads, 0);
+    const small = await identify(264);
+    assertEquals(small.embed, null);
+    assertEquals(small.skipped[0].reason, "lower resolution than embedded 3000×3000 cover");
+    assertEquals((await identify(3000)).embedStatus, "unchanged");
+    assertEquals((await identify(4000)).embedStatus, "changed");
+    assertEquals(reads, 2);
+  } finally {
+    await Deno.remove(music, { recursive: true });
+  }
+});
+
 Deno.test("the cover is chosen, compared with the files and folder, and stored with the proposal (D49)", async () => {
   const { db, id } = await setup();
   const music = await Deno.makeTempDir({ prefix: "tagmonia-propose-covers-" });
@@ -280,6 +340,7 @@ Deno.test("the cover is chosen, compared with the files and folder, and stored w
       logger: nullLogger,
       covers: {
         musicDir: music,
+        readFront: () => Promise.reject(new Error("unexpected picture read")),
         mode: () => "both",
         fetcher: {
           listing: (mbid) => {
