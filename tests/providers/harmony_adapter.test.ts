@@ -148,3 +148,36 @@ Deno.test("an artist's provider pages, with MusicBrainz's link types, from Harmo
   assertEquals(links.map((l) => l.url), ["https://www.deezer.com/artist/13537843"]);
   assert(links[0].linkTypeIds.length > 0, "Deezer artist pages have a MusicBrainz link type");
 });
+
+Deno.test({
+  name: "Discogs release requests use Authorization and report the HTTP status without credentials",
+  sanitizeResources: false,
+  sanitizeOps: false,
+  async fn() {
+    const snapsDir = await Deno.makeTempDir();
+    const original = globalThis.fetch;
+    const requests: Headers[] = [];
+    globalThis.fetch = (input, init) => {
+      requests.push(new Request(input, init).headers);
+      return Promise.resolve(new Response(null, { status: 401 }));
+    };
+    try {
+      const harmony = await createHarmonyRegistry({
+        app,
+        snapsDir,
+        providers: ["discogs"],
+        credentials: { discogsConsumerKey: "test-key", discogsConsumerSecret: "test-secret" },
+      });
+      await assertRejects(
+        () => harmony.lookupByUrl(new URL("https://www.discogs.com/release/37073328")),
+        Error,
+        "Discogs answered HTTP 401",
+      );
+      assertEquals(requests[0].get("Authorization"), "Discogs key=test-key, secret=test-secret");
+      assertEquals(requests[0].has("Authentication"), false);
+    } finally {
+      globalThis.fetch = original;
+      await Deno.remove(snapsDir, { recursive: true });
+    }
+  },
+});

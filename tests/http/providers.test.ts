@@ -14,6 +14,8 @@ async function withApp(fn: (t: TestApp, s: { cookie: string; csrf: string }) => 
 
 Deno.test("saved secrets never appear in the providers listing", () =>
   withApp(async (t, { cookie, csrf }) => {
+    const initial: ProvidersResponse = await (await t.request("/api/providers", { cookie })).json();
+    assertEquals(initial.providers.find((p) => p.id === "discogs")?.restartPending, false);
     const put = await t.request("/api/providers/discogs/credentials", {
       method: "PUT",
       cookie,
@@ -27,6 +29,7 @@ Deno.test("saved secrets never appear in the providers listing", () =>
     const body: ProvidersResponse = JSON.parse(text);
     const discogs = body.providers.find((p) => p.id === "discogs")!;
     assertEquals([discogs.configured, discogs.enabled, discogs.restartRequired], [true, true, true]);
+    assertEquals(discogs.restartPending, true);
     assertEquals(discogs.fields.map((f) => [f.set, f.source, f.value]), [[true, "app", null], [true, "app", null]]);
     // An environment value is shown as managed there.
     const jf = body.providers.find((p) => p.id === "jellyfin")!;

@@ -56,6 +56,7 @@ function ProviderMatches({ matches, fromLink }: { matches: ProposalDto["provider
       case "not_found":
         return "not found";
       case "skipped":
+        if (m.reason === "not set up") return "unavailable when this proposal was built";
         return m.reason ?? "skipped";
       case "error":
         return `could not check: ${m.reason ?? "error"}`;

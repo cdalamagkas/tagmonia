@@ -858,6 +858,8 @@ export interface ProviderDto {
   help: string;
   /** Changing credentials takes effect after a restart (Discogs, D12). */
   restartRequired: boolean;
+  /** Credentials saved since startup are available to tests before release lookups. */
+  restartPending: boolean;
   /** Has an on/off switch; null when always on. */
   enabled: boolean | null;
   /** Every required credential has a value. */
