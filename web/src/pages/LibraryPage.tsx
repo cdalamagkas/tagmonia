@@ -154,7 +154,17 @@ export function LibraryPage() {
     try {
       const res = await api.bulk(
         allInView
-          ? { action, view: { root: view.root, folder: view.folder, status: view.status, sort: view.sort, q: view.q } }
+          ? {
+            action,
+            view: {
+              root: view.root,
+              folder: view.folder,
+              status: view.status,
+              hide: view.hide,
+              sort: view.sort,
+              q: view.q,
+            },
+          }
           : { action, ids: [...selected] },
       );
       setBulkResult({ action, res });
@@ -185,6 +195,29 @@ export function LibraryPage() {
   const range = pageRange(view.page, view.size, total);
   const pager = (bottom: boolean) => <Pager page={view.page} pages={pages} onPage={(p) => goToPage(p, bottom)} />;
   const chosen = allInView ? total : selected.size;
+  const ignored = view.status === "ignored";
+  const organize = async (action: "merge" | "ignore" | "restore") => {
+    if (
+      action === "merge" &&
+      !confirm(
+        `Merge ${chosen} releases in one folder? Tagmonia will discard their individual matches, review edits and mappings and identify the combined release. Files stay untouched. This merge cannot be undone.`,
+      )
+    ) return;
+    setBulkBusy(true);
+    setBulkResult(null);
+    setConfirmWrite(false);
+    setConfirmSubmit(false);
+    try {
+      await api.organize(action, [...selected]);
+      setSelected(new Set());
+      setChanged((n) => n + 1);
+      await Promise.all([load(view), refreshSummary()]);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBulkBusy(false);
+    }
+  };
   const work = summary ? workingOn(summary) : [];
 
   return (
@@ -270,7 +303,7 @@ export function LibraryPage() {
                 onChange={(e) =>
                   setView((v) => refine(v, { status: (e.currentTarget.value || null) as LibraryView["status"] }))}
               >
-                <option value="">All{counts ? ` (${counts.all})` : ""}</option>
+                <option value="">All active{counts ? ` (${counts.all})` : ""}</option>
                 {STATUS_OPTIONS.map((o) => (
                   <option key={o.value} value={o.value}>
                     {o.label}
@@ -288,8 +321,45 @@ export function LibraryPage() {
                 {SORT_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
               </select>
             </label>
+            {!view.status && (
+              <details class="tm-hide-status">
+                <summary>Hide{view.hide?.length ? ` (${view.hide.length})` : ""}</summary>
+                <div>
+                  {STATUS_OPTIONS.filter((o) => o.value !== "ignored").map((o) => (
+                    <label key={o.value}>
+                      <input
+                        type="checkbox"
+                        checked={view.hide?.includes(o.value) ?? false}
+                        onChange={(e) => {
+                          const checked = e.currentTarget.checked;
+                          setView((v) =>
+                            refine(v, {
+                              hide: checked ? [...v.hide ?? [], o.value] : v.hide?.filter((s) => s !== o.value),
+                            })
+                          );
+                        }}
+                      />
+                      {o.label}
+                    </label>
+                  ))}
+                  <button
+                    type="button"
+                    class="tm-linklike"
+                    onClick={() => setView((v) => refine(v, { hide: undefined }))}
+                  >
+                    Show all
+                  </button>
+                </div>
+              </details>
+            )}
           </div>
 
+          {ignored && (
+            <p class="tm-muted tm-small-note">
+              Ignored releases stay indexed. Select releases and choose Restore to include them in automatic
+              identification again.
+            </p>
+          )}
           {bulkResult && (
             <div class="tm-bulk-result" role="status">
               <p>
@@ -332,47 +402,71 @@ export function LibraryPage() {
               <span>
                 <strong>{chosen}</strong> selected{allInView ? " (everything in this view)" : ""}
               </span>
-              <button
-                type="button"
-                class="tm-button tm-secondary tm-small"
-                disabled={bulkBusy}
-                onClick={() => runBulk("identify")}
-              >
-                Identify again
-              </button>
-              <button
-                type="button"
-                class="tm-button tm-secondary tm-small"
-                disabled={bulkBusy}
-                title="Fingerprint the files and look them up on AcoustID; the IDs found are proposed as tags"
-                onClick={() => runBulk("fingerprint")}
-              >
-                Fingerprint
-              </button>
-              <button
-                type="button"
-                class="tm-button tm-secondary tm-small"
-                disabled={bulkBusy}
-                title="Send the fingerprints of files whose tags carry a MusicBrainz recording ID to AcoustID"
-                onClick={() => {
-                  setConfirmWrite(false);
-                  setConfirmSubmit(true);
-                }}
-              >
-                Submit fingerprints
-              </button>
-              <button
-                type="button"
-                class="tm-button tm-small"
-                disabled={bulkBusy || !!summary?.readOnly}
-                title={summary?.readOnly ? "Read-only mode: nothing is written" : undefined}
-                onClick={() => {
-                  setConfirmSubmit(false);
-                  setConfirmWrite(true);
-                }}
-              >
-                Write ready changes
-              </button>
+              {!allInView && (
+                <button
+                  type="button"
+                  class="tm-button tm-secondary tm-small"
+                  disabled={bulkBusy}
+                  onClick={() => organize(ignored ? "restore" : "ignore")}
+                >
+                  {ignored ? "Restore" : "Ignore"}
+                </button>
+              )}
+              {!ignored && (
+                <>
+                  {!allInView && chosen > 1 && (
+                    <button
+                      type="button"
+                      class="tm-button tm-secondary tm-small"
+                      disabled={bulkBusy}
+                      onClick={() => organize("merge")}
+                    >
+                      Merge releases
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    class="tm-button tm-secondary tm-small"
+                    disabled={bulkBusy}
+                    onClick={() => runBulk("identify")}
+                  >
+                    Identify again
+                  </button>
+                  <button
+                    type="button"
+                    class="tm-button tm-secondary tm-small"
+                    disabled={bulkBusy}
+                    title="Fingerprint the files and look them up on AcoustID; the IDs found are proposed as tags"
+                    onClick={() => runBulk("fingerprint")}
+                  >
+                    Fingerprint
+                  </button>
+                  <button
+                    type="button"
+                    class="tm-button tm-secondary tm-small"
+                    disabled={bulkBusy}
+                    title="Send the fingerprints of files whose tags carry a MusicBrainz recording ID to AcoustID"
+                    onClick={() => {
+                      setConfirmWrite(false);
+                      setConfirmSubmit(true);
+                    }}
+                  >
+                    Submit fingerprints
+                  </button>
+                  <button
+                    type="button"
+                    class="tm-button tm-small"
+                    disabled={bulkBusy || !!summary?.readOnly}
+                    title={summary?.readOnly ? "Read-only mode: nothing is written" : undefined}
+                    onClick={() => {
+                      setConfirmSubmit(false);
+                      setConfirmWrite(true);
+                    }}
+                  >
+                    Write ready changes
+                  </button>
+                </>
+              )}
               <button
                 type="button"
                 class="tm-linklike tm-small-link"
@@ -429,7 +523,7 @@ export function LibraryPage() {
               )}
             </div>
           )}
-          {loadedAll && !allInView && total > items.length && (
+          {!ignored && loadedAll && !allInView && total > items.length && (
             <p class="tm-small-note">
               All {items.length} on this page are selected.{" "}
               <button type="button" class="tm-linklike tm-small-link" onClick={() => setAllInView(true)}>
@@ -442,7 +536,7 @@ export function LibraryPage() {
           {list && items.length === 0
             ? (
               <p class="tm-muted">
-                {view.q || view.status
+                {view.q || view.status || view.hide?.length
                   ? "No releases match."
                   : summary?.scan
                   ? "No releases here."
@@ -532,8 +626,8 @@ export function LibraryPage() {
             <div class="tm-pager-row">
               <p class="tm-muted tm-small-note">
                 {range && pages > 1 ? `${range.from}–${range.to} of ` : ""}
-                {view.status && counts ? `${total} of ${counts.all}` : total} release
-                {(view.status && counts ? counts.all : total) === 1 ? "" : "s"}
+                {!ignored && (view.status || view.hide?.length) && counts ? `${total} of ${counts.all}` : total} release
+                {(!ignored && (view.status || view.hide?.length) && counts ? counts.all : total) === 1 ? "" : "s"}
                 {view.folder ? ` in ${here}` : ""}
               </p>
               {pages > 1 && pager(true)}

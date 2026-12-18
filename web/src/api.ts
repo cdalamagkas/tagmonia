@@ -95,7 +95,7 @@ export const api = {
   summary: () => request<LibrarySummary>("GET", "/api/library/summary"),
   /** A page of the library list (D75): a root and folder, a status, an order, a search. */
   releases: (
-    v: { root: "library" | "inbox"; folder: string; status: string | null; sort: string; q: string },
+    v: { root: "library" | "inbox"; folder: string; status: string | null; hide?: string[]; sort: string; q: string },
     offset: number,
     limit = 50,
   ) =>
@@ -108,10 +108,13 @@ export const api = {
         q: v.q,
         offset: String(offset),
         limit: String(limit),
+        ...(v.hide?.length ? { hide: v.hide.join(",") } : {}),
         ...(v.status ? { status: v.status } : {}),
       })}`,
     ),
   /** Identify again, or write the ready changes, for releases or everything a view shows (D75). */
+  organize: (action: "ignore" | "restore" | "merge", ids: number[]) =>
+    request<{ id: number | null }>("POST", "/api/library/organize", { action, ids }),
   bulk: (body: BulkRequest) => request<BulkResponse>("POST", "/api/library/bulk", body),
   /** One level of the folder tree (D75). */
   tree: (root: "library" | "inbox", path: string) =>

@@ -1702,3 +1702,21 @@ textarea.tm-ignore {
   background: var(--tm-orange);
   vertical-align: middle;
 }
+
+.tm-hide-status {
+  font-size: 0.9rem;
+}
+.tm-hide-status summary {
+  cursor: pointer;
+}
+.tm-hide-status div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin-top: 8px;
+}
+.tm-hide-status label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}

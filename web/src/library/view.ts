@@ -10,6 +10,7 @@ export interface LibraryView {
   /** Relative to the root; "" is all of it. */
   folder: string;
   status: ReleaseStatusFilter | null;
+  hide?: ReleaseStatusFilter[];
   sort: ReleaseSort;
   q: string;
   /** 1-based (D90). */
@@ -36,8 +37,11 @@ export const STATUS_OPTIONS: { value: ReleaseStatusFilter; label: string }[] = [
   { value: "choices", label: "Needs a choice" },
   { value: "stale", label: "Files changed" },
   { value: "unidentified", label: "Not identified" },
+  { value: "matched", label: "Matched" },
+  { value: "review", label: "Needs review" },
   { value: "nomatch", label: "No match" },
   { value: "complete", label: "Complete" },
+  { value: "ignored", label: "Ignored" },
 ];
 
 export const SORT_OPTIONS: { value: ReleaseSort; label: string }[] = [
@@ -55,12 +59,16 @@ const SORTS = new Set<string>(SORT_OPTIONS.map((o) => o.value));
 export function parseView(search: string): LibraryView {
   const p = new URLSearchParams(search);
   const status = p.get("status");
+  const hide = STATUS_OPTIONS.filter((o) => o.value !== "ignored" && p.get("hide")?.split(",").includes(o.value)).map(
+    (o) => o.value,
+  );
   const sort = p.get("sort");
   const page = Number(p.get("page"));
   const size = Number(p.get("size"));
   return {
     root: p.get("root") === "inbox" ? "inbox" : "library",
     folder: (p.get("folder") ?? "").replace(/^\/+|\/+$/g, ""),
+    ...(hide.length ? { hide } : {}),
     status: status && STATUSES.has(status) ? status as ReleaseStatusFilter : null,
     sort: sort && SORTS.has(sort) ? sort as ReleaseSort : "artist",
     q: (p.get("q") ?? "").slice(0, 200),
@@ -75,6 +83,7 @@ export function viewSearch(v: LibraryView): string {
   if (v.root !== "library") p.set("root", v.root);
   if (v.folder) p.set("folder", v.folder);
   if (v.status) p.set("status", v.status);
+  if (v.hide?.length) p.set("hide", v.hide.join(","));
   if (v.sort !== "artist") p.set("sort", v.sort);
   if (v.q.trim()) p.set("q", v.q.trim());
   if (v.page > 1) p.set("page", String(v.page));
