@@ -1,6 +1,7 @@
 /** The library's folder tree and the list's folder scope, status filter, sort and counts (D75). */
+import { groupUnit } from "../../server/scanner/group.ts";
 import { assertEquals } from "@std/assert";
-import { reconcileUnit, upsertFile } from "../../server/db/repo/library.ts";
+import { filesInUnit, reconcileUnit, upsertFile } from "../../server/db/repo/library.ts";
 import { saveProposal } from "../../server/db/repo/proposals.ts";
 import type { FolderTreeDto, ReleaseList } from "../../shared/types.ts";
 import { makeTestApp, signIn, type TestApp } from "../helpers/app.ts";
@@ -67,7 +68,8 @@ function release(
 async function app() {
   const inboxDir = await Deno.makeTempDir({ prefix: "tagmonia-inbox-" });
   const t = await makeTestApp({ config: { inboxDir } });
-  const { cookie } = await signIn(t);
+  const auth = await signIn(t);
+  const { cookie } = auth;
   release(t, "Classical/Bach", "Goldberg", { changes: "ready" });
   release(t, "Classical/Bach/Cantatas", "Cantatas", { status: "no_match" });
   release(t, "Soundtracks/Dune", "Dune", { changes: "choices" });
@@ -77,6 +79,7 @@ async function app() {
   const get = async <T>(path: string) => (await (await t.request(path, { cookie })).json()) as T;
   return {
     t,
+    auth,
     get,
     async [Symbol.asyncDispose]() {
       await t.cleanup();
@@ -108,7 +111,18 @@ Deno.test("the list: a folder and below, a status, a sort; counts per status bef
   const list = (q: string) => a.get<ReleaseList>(`/api/library/releases?${q}`);
   const classical = await list("root=library&folder=Classical");
   assertEquals(classical.items.map((r) => r.album).sort(), ["Cantatas", "Goldberg"]);
-  assertEquals(classical.counts, { all: 2, ready: 1, choices: 0, stale: 0, complete: 0, unidentified: 0, nomatch: 1 });
+  assertEquals(classical.counts, {
+    all: 2,
+    ready: 1,
+    choices: 0,
+    stale: 0,
+    complete: 0,
+    unidentified: 0,
+    nomatch: 1,
+    ignored: 0,
+    matched: 0,
+    review: 0,
+  });
   const ready = await list("root=library&status=ready");
   assertEquals([ready.total, ready.items.map((r) => r.album)], [1, ["Goldberg"]]);
   assertEquals(ready.counts.all, 5, "the counts ignore the status filter");
@@ -125,4 +139,41 @@ Deno.test("the list: a folder and below, a status, a sort; counts per status bef
   assertEquals((await list("root=inbox")).items.map((r) => r.album), ["Fresh"]);
   assertEquals((await list("")).total, 6, "no root: everything, inbox included");
   assertEquals((await a.t.request("/api/library/releases?folder=X", {})).status, 401);
+});
+
+Deno.test("hidden statuses apply before pagination and ignored releases can be restored", async () => {
+  await using a = await app();
+  const url = "/api/library/releases?root=library";
+  const filtered = await a.get<ReleaseList>(url + "&hide=ready,nomatch&limit=1");
+  assertEquals(filtered.total, 3);
+  const ids = [filtered.items[0].id];
+  const organize = (action: string) =>
+    a.t.request("/api/library/organize", { method: "POST", ...a.auth, body: JSON.stringify({ action, ids }) });
+  assertEquals((await organize("ignore")).status, 200);
+  assertEquals((await a.get<ReleaseList>(url)).total, 4);
+  assertEquals((await a.get<ReleaseList>(url + "&status=ignored")).items.map((r) => r.id), ids);
+  assertEquals((await a.get<ReleaseList>(url + "&status=choices")).items.some((r) => r.id === ids[0]), false);
+  assertEquals((await organize("restore")).status, 200);
+  assertEquals((await a.get<ReleaseList>(url)).total, 5);
+});
+
+Deno.test("merge groups only selected files and survives regrouping", async () => {
+  await using a = await app();
+  const { db } = a.t;
+  const folder = "Soundtracks/Example Score";
+  const [sample] = filesInUnit(db, "Loose");
+  for (const album of ["One", "Two", "Three"]) {
+    upsertFile(db, { ...sample, folder, path: folder + "/" + album + ".flac", tags: { album } });
+  }
+  const groups = () => groupUnit(folder, filesInUnit(db, folder));
+  const ids = reconcileUnit(db, folder, groups().map((g) => ({ ...g, contentHash: "before" })), 1);
+  const post = (ids: number[]) =>
+    a.t.request("/api/library/organize", { method: "POST", ...a.auth, body: JSON.stringify({ action: "merge", ids }) });
+  assertEquals((await post([ids[0], sample.candidateId!])).status, 409);
+  const response = await post(ids.slice(0, 2));
+  assertEquals(response.status, 200);
+  const { id } = await response.json();
+  assertEquals(groups().map((g) => g.paths.length).sort(), [1, 2]);
+  assertEquals(filesInUnit(db, folder).filter((f) => f.candidateId === id).length, 2);
+  assertEquals(reconcileUnit(db, folder, groups().map((g) => ({ ...g, contentHash: "after" })), 2), [id, ids[2]]);
 });

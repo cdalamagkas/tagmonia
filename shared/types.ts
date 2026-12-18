@@ -186,6 +186,7 @@ export interface BulkRequest {
     root: "library" | "inbox";
     folder: string;
     status: ReleaseStatusFilter | null;
+    hide?: ReleaseStatusFilter[];
     sort: ReleaseSort;
     q: string;
   };
@@ -249,7 +250,16 @@ export interface ReleaseList {
  * - unidentified: not identified yet;
  * - nomatch: MusicBrainz has nothing that fits.
  */
-export type ReleaseStatusFilter = "ready" | "choices" | "stale" | "complete" | "unidentified" | "nomatch";
+export type ReleaseStatusFilter =
+  | "ready"
+  | "choices"
+  | "stale"
+  | "complete"
+  | "unidentified"
+  | "nomatch"
+  | "matched"
+  | "review"
+  | "ignored";
 export type ReleaseSort = "artist" | "album" | "folder" | "added" | "changes";
 
 /** GET /api/library/tree: one level of the folder tree (D75). */

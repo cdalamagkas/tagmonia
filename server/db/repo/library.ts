@@ -41,6 +41,7 @@ export interface FileRecord {
 }
 
 export interface StoredFile extends FileRecord {
+  mergeKey?: string | null;
   id: number;
   candidateId: number | null;
 }
@@ -60,6 +61,7 @@ interface FileRow {
   pictures: string;
   read_error: string | null;
   candidate_id: number | null;
+  merge_key: string | null;
   scanned_at: number;
 }
 
@@ -79,6 +81,7 @@ function toFile(r: FileRow): StoredFile {
     pictures: JSON.parse(r.pictures),
     readError: r.read_error,
     candidateId: r.candidate_id,
+    ...(r.merge_key ? { mergeKey: r.merge_key } : {}),
     scannedAt: r.scanned_at,
   };
 }
@@ -148,15 +151,37 @@ export interface CandidateRecord {
   contentHash: string;
 }
 
+export function insertCandidate(db: Db, g: CandidateRecord, now: number): number {
+  const row = db.prepare(
+    `INSERT INTO candidate (group_key, folder, hint_artist, hint_album, hint_mbid, hint_track_count, file_count,
+                                content_hash, status, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'new', ?, ?) RETURNING id`,
+  ).get(
+    g.key,
+    g.folder,
+    g.hintArtist,
+    g.hintAlbum,
+    g.hintMbid,
+    g.paths.length,
+    g.paths.length,
+    g.contentHash,
+    now,
+    now,
+  ) as {
+    id: number;
+  };
+  return row.id;
+}
+
 /**
  * Makes the candidates of one unit match `groups`: existing candidates keep their
  * id (later phases hang proposals off it), changed ones are marked 'changed',
  * vanished ones are deleted. Returns the ids of new or changed candidates.
  */
 export function reconcileUnit(db: Db, root: string, groups: CandidateRecord[], now: number): number[] {
-  const existing = db.prepare("SELECT id, group_key, content_hash, status FROM candidate WHERE folder = ?").all(
+  const existing = db.prepare("SELECT id, group_key, content_hash, ignored FROM candidate WHERE folder = ?").all(
     root,
-  ) as unknown as { id: number; group_key: string; content_hash: string; status: string }[];
+  ) as unknown as { id: number; group_key: string; content_hash: string; ignored: number }[];
   const byKey = new Map(existing.map((c) => [c.group_key, c]));
   const keep = new Set<number>();
   const touched: number[] = [];
@@ -172,28 +197,10 @@ export function reconcileUnit(db: Db, root: string, groups: CandidateRecord[], n
              content_hash = ?, status = CASE WHEN status = 'new' THEN 'new' ELSE 'changed' END, updated_at = ?
            WHERE id = ?`,
         ).run(g.hintArtist, g.hintAlbum, g.hintMbid, g.paths.length, g.paths.length, g.contentHash, now, id);
-        touched.push(id);
+        if (!prev.ignored) touched.push(id);
       }
     } else {
-      const row = db.prepare(
-        `INSERT INTO candidate (group_key, folder, hint_artist, hint_album, hint_mbid, hint_track_count, file_count,
-                                content_hash, status, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'new', ?, ?) RETURNING id`,
-      ).get(
-        g.key,
-        root,
-        g.hintArtist,
-        g.hintAlbum,
-        g.hintMbid,
-        g.paths.length,
-        g.paths.length,
-        g.contentHash,
-        now,
-        now,
-      ) as {
-        id: number;
-      };
-      id = row.id;
+      id = insertCandidate(db, g, now);
       touched.push(id);
     }
     keep.add(id);
@@ -212,6 +219,7 @@ export interface ReleaseListQuery {
   /** A folder and everything below it (D75), relative to `in`'s root ("" = all of it). */
   folder?: string;
   status?: ReleaseStatusFilter;
+  hide?: ReleaseStatusFilter[];
   sort?: ReleaseSort;
   limit: number;
   offset: number;
@@ -299,13 +307,25 @@ function likePattern(q: string): string {
 
 /** The library list's status filter (D75): prepared changes first, then where identification stands. */
 export const STATUS_FILTER: Record<ReleaseStatusFilter, string> = {
+  ignored: "c.ignored = 1",
+  matched: "c.status = 'matched'",
+  review: "c.status = 'needs_review'",
   ready: "s.state = 'ready'",
   choices: "s.state = 'choices'",
   stale: "s.state = 'stale'",
   complete: "s.state IN ('none', 'written')",
   unidentified: "s.state IS NULL AND c.status IN ('new', 'changed', 'identifying', 'error')",
-  nomatch: "s.state IS NULL AND c.status = 'no_match'",
+  nomatch: "c.status = 'no_match'",
 };
+
+function applyStatus(conds: string[], query: Pick<ReleaseListQuery, "status" | "hide">) {
+  if (query.status !== "ignored") conds.push("c.ignored = 0");
+  if (query.status) {
+    conds.push(STATUS_FILTER[query.status]);
+    return;
+  }
+  for (const status of query.hide ?? []) conds.push(`NOT coalesce((${STATUS_FILTER[status]}), 0)`);
+}
 
 const SORT: Record<ReleaseSort, string> = {
   artist: "c.hint_artist IS NULL, c.hint_artist COLLATE NOCASE, c.hint_album COLLATE NOCASE, c.folder",
@@ -370,11 +390,11 @@ function scopeAndSearch(query: Pick<ReleaseListQuery, "q" | "in" | "folder">): {
  */
 export function releaseIds(
   db: Db,
-  query: Pick<ReleaseListQuery, "q" | "in" | "folder" | "status" | "sort">,
+  query: Pick<ReleaseListQuery, "q" | "in" | "folder" | "status" | "hide" | "sort">,
   limit: number,
 ): number[] {
   const { conds, args } = scopeAndSearch(query);
-  if (query.status) conds.push(STATUS_FILTER[query.status]);
+  applyStatus(conds, query);
   const where = conds.length ? `WHERE ${conds.join(" AND ")}` : "";
   return (db.prepare(
     `SELECT c.id FROM candidate c LEFT JOIN release_summary s ON s.candidate_id = c.id ${where}
@@ -389,15 +409,17 @@ export function listReleases(
   const { conds, args } = scopeAndSearch(query);
   const from = "FROM candidate c LEFT JOIN release_summary s ON s.candidate_id = c.id";
   // Counts per status for the folder and search, before the status filter: they label the filter's options.
-  const buckets = Object.entries(STATUS_FILTER).map(([k, sql]) => `sum(CASE WHEN ${sql} THEN 1 ELSE 0 END) AS ${k}`);
+  const buckets = Object.entries(STATUS_FILTER).map(([k, sql]) =>
+    `sum(CASE WHEN ${k === "ignored" ? "" : "c.ignored = 0 AND "}${sql} THEN 1 ELSE 0 END) AS ${k}`
+  );
   const counted = db.prepare(
-    `SELECT count(*) AS everything, ${buckets.join(", ")} ${from} ${
+    `SELECT sum(c.ignored = 0) AS everything, ${buckets.join(", ")} ${from} ${
       conds.length ? `WHERE ${conds.join(" AND ")}` : ""
     }`,
   ).get(...args) as Record<string, number | null>;
   const counts = { all: counted.everything ?? 0 } as StatusCounts;
   for (const k of Object.keys(STATUS_FILTER) as ReleaseStatusFilter[]) counts[k] = counted[k] ?? 0;
-  if (query.status) conds.push(STATUS_FILTER[query.status]);
+  applyStatus(conds, query);
   const where = conds.length ? `WHERE ${conds.join(" AND ")}` : "";
   const total = (db.prepare(`SELECT count(*) n ${from} ${where}`).get(...args) as { n: number }).n;
   const rows = db.prepare(
@@ -445,6 +467,10 @@ export function folderTree(db: Db, root: "library" | "inbox", path: string): Fol
       a.name.localeCompare(b.name, undefined, { sensitivity: "base", numeric: true })
     ),
   };
+}
+
+export function isIgnored(db: Db, id: number): boolean {
+  return !!db.prepare("SELECT 1 FROM candidate WHERE id=? AND ignored=1").get(id);
 }
 
 export function getRelease(db: Db, id: number): { release: ReleaseRow; files: StoredFile[] } | undefined {

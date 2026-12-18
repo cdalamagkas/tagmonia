@@ -1,4 +1,5 @@
 /** Read-only library browser API (Phase 1) and the scan trigger. */
+import { organize } from "../../library/organize.ts";
 import { Hono } from "hono";
 import { z } from "zod";
 import type {
@@ -22,6 +23,7 @@ import {
   fingerprintStates,
   folderTree,
   getRelease,
+  isIgnored,
   librarySummary,
   listReleases,
   releaseIds,
@@ -191,13 +193,26 @@ export async function listFolders(musicDir: string, path: string): Promise<{ fol
   return { folders: folders.slice(0, MAX_LISTED_FOLDERS), truncated: folders.length > MAX_LISTED_FOLDERS };
 }
 
+const statusFilter = z.enum([
+  "ready",
+  "choices",
+  "stale",
+  "complete",
+  "unidentified",
+  "nomatch",
+  "matched",
+  "review",
+  "ignored",
+]);
+const hidden = z.array(statusFilter).max(statusFilter.options.length);
 const listQuery = z.object({
   q: z.string().max(200).optional(),
   /** `root` is the library list's name for it (D75); `in` stays accepted. */
   in: z.enum(["inbox", "library"]).optional(),
   root: z.enum(["inbox", "library"]).optional(),
   folder: z.string().max(4000).optional(),
-  status: z.enum(["ready", "choices", "stale", "complete", "unidentified", "nomatch"]).optional(),
+  status: statusFilter.optional(),
+  hide: z.string().transform((s) => s.split(",")).pipe(hidden).optional(),
   sort: z.enum(["artist", "album", "folder", "added", "changes"]).optional(),
   limit: z.coerce.number().int().min(1).max(200).default(50),
   offset: z.coerce.number().int().min(0).default(0),
@@ -212,7 +227,8 @@ const bulkBody = z.object({
   view: z.object({
     root: z.enum(["inbox", "library"]),
     folder: z.string().max(4000),
-    status: z.enum(["ready", "choices", "stale", "complete", "unidentified", "nomatch"]).nullable(),
+    status: statusFilter.nullable(),
+    hide: hidden.optional(),
     sort: z.enum(["artist", "album", "folder", "added", "changes"]),
     q: z.string().max(200),
   }).strict().optional(),
@@ -388,6 +404,23 @@ export function libraryRoutes(deps: LibraryRouteDeps) {
   /** Builds the release's latest proposal again from the same source, so a changed evidence link shows. */
   const rebuild = (id: number): Job | null => rebuildProposal(db, queue, id);
   return new Hono<AuthEnv>()
+    .use("/releases/:id{[0-9]+}/*", async (c, next) => {
+      if (c.req.method !== "GET" && isIgnored(db, Number(c.req.param("id")))) {
+        return c.json({ error: "Restore this release in the library first." }, 409);
+      }
+      await next();
+    })
+    .post("/organize", async (c) => {
+      const parsed = z.object({
+        action: z.enum(["ignore", "restore", "merge"]),
+        ids: z.array(z.number().int().positive()).min(1).max(MAX_BULK),
+      }).strict().safeParse(await c.req.json().catch(() => null));
+      if (!parsed.success) return c.json({ error: "Select between 1 and 500 releases." }, 400);
+      const result = organize(db, parsed.data.action, [...new Set(parsed.data.ids)]);
+      if (typeof result === "string") return c.json({ error: result }, 409);
+      if (result !== null) enqueueIdentify(queue, [result]);
+      return c.json({ id: result });
+    })
     .get("/summary", (c) => {
       const scan = queue.latest(SCAN_JOB);
       const inboxScan = queue.latest(INBOX_SCAN_JOB);
@@ -432,7 +465,14 @@ export function libraryRoutes(deps: LibraryRouteDeps) {
       refreshSummaries(db, deps.naming?.());
       const ids = given ?? releaseIds(
         db,
-        { in: view!.root, folder: view!.folder, status: view!.status ?? undefined, sort: view!.sort, q: view!.q },
+        {
+          in: view!.root,
+          folder: view!.folder,
+          hide: view!.hide,
+          status: view!.status ?? undefined,
+          sort: view!.sort,
+          q: view!.q,
+        },
         MAX_BULK + 1,
       );
       if (ids.length > MAX_BULK) {
@@ -441,7 +481,9 @@ export function libraryRoutes(deps: LibraryRouteDeps) {
       const skipped: BulkResponse["skipped"] = [];
       let queued = 0;
       for (const id of ids) {
-        const reason = action === "identify"
+        const reason = isIgnored(db, id)
+          ? "ignored"
+          : action === "identify"
           ? identifyBlocker(id)
           : action === "fingerprint"
           ? fingerprintBlocker(id)

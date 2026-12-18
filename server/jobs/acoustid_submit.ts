@@ -19,7 +19,7 @@ import {
   setSubmissionStatus,
   submissionsFor,
 } from "../db/repo/acoustid_submissions.ts";
-import { getFingerprint, getRelease, setAcoustidId } from "../db/repo/library.ts";
+import { getFingerprint, getRelease, isIgnored, setAcoustidId } from "../db/repo/library.ts";
 import type { FingerprintSource } from "../identify/acoustid_source.ts";
 import { type AcoustIdClient, AcoustIdKeyError, type FingerprintSubmission, sha256Hex } from "../providers/acoustid.ts";
 import { mbidSchema } from "../providers/musicbrainz/schema.ts";
@@ -95,7 +95,7 @@ export function registerAcoustIdSubmitJobs(queue: JobQueue, deps: AcoustIdSubmit
     if (!p.success) throw new PermanentJobError("invalid submission payload");
     const candidateId = p.data.candidateId;
     const found = getRelease(deps.db, candidateId);
-    if (!found) return null;
+    if (!found || isIgnored(deps.db, candidateId)) return null;
     const services = await deps.acoustid();
     if (!services) throw new PermanentJobError(NO_ACOUSTID_KEY);
     const eligible = found.files.filter((f) => !f.readError && recordingOf(f.tags));

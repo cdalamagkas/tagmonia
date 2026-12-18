@@ -289,3 +289,27 @@ Deno.test("Find by AcoustID fingerprint: needs an AcoustID key, never joins a ru
     await t.cleanup();
   }
 });
+
+Deno.test("bulk selection excludes hidden and ignored releases", async () => {
+  const { t, auth, ids, bulk, jobs } = await app();
+  try {
+    t.db.prepare("UPDATE candidate SET status='no_match' WHERE id=?").run(ids.nothing);
+    const ignored = await t.request("/api/library/organize", {
+      method: "POST",
+      ...auth,
+      body: JSON.stringify({ action: "ignore", ids: [ids.choices] }),
+    });
+    assertEquals(ignored.status, 200);
+    const one = await t.request(`/api/library/releases/${ids.choices}/identify`, {
+      method: "POST",
+      ...auth,
+      body: "{}",
+    });
+    assertEquals(one.status, 409);
+    const response = await bulk({ action: "identify", view: { ...VIEW, hide: ["complete", "nomatch"] } });
+    assertEquals(response.status, 202);
+    assertEquals(jobs("identify").map((p) => p.candidateId).sort(), [ids.ready1, ids.ready2, ids.stale].sort());
+  } finally {
+    await t.cleanup();
+  }
+});

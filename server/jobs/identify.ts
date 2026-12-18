@@ -7,7 +7,7 @@
 import { z } from "zod";
 import { mbidSchema } from "../providers/musicbrainz/schema.ts";
 import type { Db } from "../db/db.ts";
-import { getRelease, type StoredFile } from "../db/repo/library.ts";
+import { getRelease, isIgnored, type StoredFile } from "../db/repo/library.ts";
 import { markIdentifying, saveIdentifyError, saveIdentifyResult } from "../db/repo/matches.ts";
 import { identify, type IdentifyConfig, type MbSource } from "../identify/identify.ts";
 import type { FingerprintSource } from "../identify/acoustid_source.ts";
@@ -108,7 +108,7 @@ export function registerIdentifyJob(queue: JobQueue, deps: IdentifyJobDeps): voi
     const { candidateId, releaseMbid, byFingerprint } = parsed.data;
     const found = getRelease(deps.db, candidateId);
     // Deleted by a rescan since it was queued: nothing to do.
-    if (!found) return null;
+    if (!found || isIgnored(deps.db, candidateId)) return null;
     const { content_hash: contentHash } = deps.db.prepare("SELECT content_hash FROM candidate WHERE id = ?").get(
       candidateId,
     ) as { content_hash: string };
