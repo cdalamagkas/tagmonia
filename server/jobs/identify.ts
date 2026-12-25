@@ -7,7 +7,7 @@
 import { z } from "zod";
 import { mbidSchema } from "../providers/musicbrainz/schema.ts";
 import type { Db } from "../db/db.ts";
-import { getRelease, type StoredFile } from "../db/repo/library.ts";
+import { getRelease, isIgnored, type StoredFile } from "../db/repo/library.ts";
 import { markIdentifying, saveIdentifyError, saveIdentifyResult } from "../db/repo/matches.ts";
 import { identify, type IdentifyConfig, type MbSource } from "../identify/identify.ts";
 import type { FingerprintSource } from "../identify/acoustid_source.ts";
@@ -102,13 +102,20 @@ export function applySearchTerms(ev: CandidateEvidence, terms: SearchTerms | nul
 
 export function registerIdentifyJob(queue: JobQueue, deps: IdentifyJobDeps): void {
   const now = deps.now ?? Date.now;
+  // Older versions left cancelled retries marked as identifying. Running jobs resume on restart.
+  deps.db.prepare(
+    `UPDATE candidate SET status = 'error', identify_error = 'Identification interrupted. Choose Identify again to retry.'
+     WHERE status = 'identifying' AND NOT EXISTS (
+       SELECT 1 FROM job WHERE kind = ? AND dedupe_key = ? || candidate.id AND state IN ('queued', 'running')
+     )`,
+  ).run(IDENTIFY_JOB, `${IDENTIFY_JOB}:`);
   queue.register(IDENTIFY_JOB, async ({ job, signal }): Promise<IdentifyJobResult | null> => {
     const parsed = payloadSchema.safeParse(job.payload);
     if (!parsed.success) throw new PermanentJobError("invalid identify payload");
     const { candidateId, releaseMbid, byFingerprint } = parsed.data;
     const found = getRelease(deps.db, candidateId);
     // Deleted by a rescan since it was queued: nothing to do.
-    if (!found) return null;
+    if (!found || isIgnored(deps.db, candidateId)) return null;
     const { content_hash: contentHash } = deps.db.prepare("SELECT content_hash FROM candidate WHERE id = ?").get(
       candidateId,
     ) as { content_hash: string };
@@ -142,7 +149,18 @@ export function registerIdentifyJob(queue: JobQueue, deps: IdentifyJobDeps): voi
       if (final) saveIdentifyError(deps.db, candidateId, e instanceof Error ? e.message : String(e), now());
       throw e;
     }
-  }, { retry: true });
+  }, {
+    retry: true,
+    onQueuedCancel(job) {
+      // Before the first attempt the candidate still has its original status.
+      if (!job.attempts) return;
+      const parsed = payloadSchema.safeParse(job.payload);
+      if (!parsed.success) return;
+      deps.db.prepare(
+        "UPDATE candidate SET status = 'error', identify_error = 'cancelled', identified_at = ? WHERE id = ? AND status = 'identifying'",
+      ).run(job.finishedAt, parsed.data.candidateId);
+    },
+  });
 }
 
 export function identifyDedupeKey(candidateId: number): string {

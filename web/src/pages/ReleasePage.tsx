@@ -218,7 +218,7 @@ function Header(
   },
 ) {
   const ident = data.identification;
-  const identifying = !!ident.job || ident.status === "identifying";
+  const identifying = !!ident.job;
   // Before the first identification, or after one failed or the files changed, it is the thing to do next.
   const identifyNext = !data.proposal.proposal && ["new", "changed", "error"].includes(ident.status);
   const { release, files } = data.detail;

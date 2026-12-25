@@ -29,7 +29,6 @@ export function isLive(s: ReleaseState & { detail?: Pick<ReleaseDetail, "fingerp
     return true;
   }
   return fp === "queued" || fp === "running" || sub === "queued" || sub === "running" || !!s.identification.job ||
-    s.identification.status === "identifying" ||
     !!s.proposal.job ||
     !!s.history.job || s.submission?.state === "checking" || s.submission?.state === "verifying" ||
     !!s.submission?.followUps?.checking;

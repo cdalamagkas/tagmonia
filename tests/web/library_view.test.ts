@@ -63,3 +63,9 @@ Deno.test("pages and the releases each shows", () => {
   assertEquals(pageRange(7, 50, 312), { from: 301, to: 312 });
   assertEquals(pageRange(8, 50, 312), null, "past the last page");
 });
+
+Deno.test("hide several statuses and keep them when paging", () => {
+  const view = parseView("?hide=nomatch,complete,unknown&page=2");
+  assertEquals(view.hide, ["nomatch", "complete"]);
+  assertEquals(parseView(viewSearch(view)), view);
+});

@@ -166,3 +166,40 @@ Deno.test("buildEvidence takes the majority tags, unreadable files excluded", ()
   assertEquals([ev.album, ev.albumArtist, ev.barcode, ev.albumMbid], ["A", "X", "123456789012", BEETHOVEN_5]);
   assertEquals(ev.catalogNumbers, ["C1"]);
 });
+
+Deno.test("cancelling an identify retry clears the busy status and allows a fresh run", async () => {
+  const mb = new FakeMb();
+  mb.search = () => {
+    throw new TypeError("HTTP 502 from musicbrainz.org");
+  };
+  const { db, queue } = await setup(mb);
+  const id = seedCandidate(db);
+  const [first] = enqueueIdentify(queue, [id]);
+  queue.cancel(first.id);
+  assertEquals(status(db, id).status, "new");
+  const [retry] = enqueueIdentify(queue, [id]);
+  await queue.drain();
+  assertEquals(queue.get(retry.id)?.state, "queued");
+  assertEquals(queue.cancel(retry.id)?.error, "HTTP 502 from musicbrainz.org");
+  assertEquals(status(db, id), { status: "error", identified_hash: null, identify_error: "cancelled" });
+  mb.search = () => [];
+  enqueueIdentify(queue, [id]);
+  await queue.drain();
+  assertEquals(status(db, id).status, "no_match");
+  db.close();
+});
+
+Deno.test("startup repairs orphaned identifying states and preserves queued and interrupted jobs", async () => {
+  const mb = new FakeMb();
+  const { db, queue } = await setup(mb);
+  const id = seedCandidate(db);
+  const [job] = enqueueIdentify(queue, [id]);
+  db.prepare("UPDATE candidate SET status = 'identifying' WHERE id = ?").run(id);
+  for (const state of ["queued", "running", "cancelled"]) {
+    db.prepare("UPDATE job SET state = ? WHERE id = ?").run(state, job.id);
+    registerIdentifyJob(queue, { db, mb, config: () => DEFAULT_IDENTIFY, logger: nullLogger });
+    assertEquals(status(db, id).status, state === "cancelled" ? "error" : "identifying");
+  }
+  assert(status(db, id).identify_error?.includes("interrupted"));
+  db.close();
+});

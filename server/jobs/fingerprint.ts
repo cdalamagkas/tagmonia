@@ -6,7 +6,7 @@
  */
 import { z } from "zod";
 import type { Db } from "../db/db.ts";
-import { acoustidIds, getRelease } from "../db/repo/library.ts";
+import { acoustidIds, getRelease, isIgnored } from "../db/repo/library.ts";
 import type { FingerprintSource } from "../identify/acoustid_source.ts";
 import { AcoustIdKeyError } from "../providers/acoustid.ts";
 import { type Job, type JobQueue, PermanentJobError } from "./queue.ts";
@@ -44,7 +44,7 @@ export function registerFingerprintJob(queue: JobQueue, deps: FingerprintJobDeps
     if (!p.success) throw new PermanentJobError("invalid fingerprint payload");
     const found = getRelease(deps.db, p.data.candidateId);
     // Deleted by a rescan since it was queued.
-    if (!found) return null;
+    if (!found || isIgnored(deps.db, p.data.candidateId)) return null;
     const source = await deps.fingerprints();
     if (!source) throw new PermanentJobError(NO_ACOUSTID_KEY);
     const files = found.files.filter((f) => !f.readError).map((f) => ({

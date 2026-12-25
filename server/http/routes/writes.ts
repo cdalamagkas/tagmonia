@@ -6,6 +6,7 @@ import type { Db } from "../../db/db.ts";
 import { getProposal, setProposalState } from "../../db/repo/proposals.ts";
 import { writeBlocker } from "../../write/checks.ts";
 import type { JobQueue } from "../../jobs/queue.ts";
+import { isIgnored } from "../../db/repo/library.ts";
 import { enqueueUndo, enqueueWrite, writeDedupeKey } from "../../jobs/write.ts";
 import type { AuthEnv } from "../auth.ts";
 import { toJobDto } from "./library.ts";
@@ -102,6 +103,7 @@ export function writeRoutes(deps: WriteRouteDeps) {
       if (deps.readOnly) return c.json(READ_ONLY, 403);
       const p = getProposal(db, Number(c.req.param("id")));
       if (!p) return c.json({ error: "not found" }, 404);
+      if (isIgnored(db, p.candidateId)) return c.json({ error: "Restore this release in the library first." }, 409);
       const blocked = writeBlocker(db, queue, p);
       if (blocked) return c.json({ error: blocked }, blocked === "not found" ? 404 : 409);
       // Asking to write is the approval (the review UI is where it is decided).

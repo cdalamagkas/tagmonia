@@ -64,7 +64,11 @@ Deno.test("each state says where the job stands", () => {
   assertEquals(jobDetail(job({}), NOW), "Queued 2 min ago");
   assertEquals(
     jobDetail(job({ attempts: 1, error: "503", runAfter: NOW + 5 * 60_000 }), NOW),
-    "Attempt 1 of 3 failed; trying again in 5 min",
+    "Attempt 1 of 3 failed · retry scheduled in 5 min",
+  );
+  assertEquals(
+    jobDetail(job({ attempts: 2, runAfter: NOW - 5000 }), NOW),
+    "Attempt 2 of 3 failed · retry waiting in queue",
   );
   assertEquals(
     jobDetail(

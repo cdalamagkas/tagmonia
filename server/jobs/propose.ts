@@ -7,7 +7,7 @@
 import { Roots } from "../fs/safe_path.ts";
 import { z } from "zod";
 import type { Db } from "../db/db.ts";
-import { acoustidIds, getRelease } from "../db/repo/library.ts";
+import { acoustidIds, getRelease, isIgnored } from "../db/repo/library.ts";
 import {
   type ChosenBy,
   latestProposal,
@@ -166,7 +166,7 @@ export function registerProposeJob(queue: JobQueue, deps: ProposeJobDeps): void 
     if (!parsed.success) throw new PermanentJobError("invalid propose payload");
     const { candidateId, chosenBy } = parsed.data;
     const found = getRelease(deps.db, candidateId);
-    if (!found) return null;
+    if (!found || isIgnored(deps.db, candidateId)) return null;
     const { content_hash: contentHash } = deps.db.prepare("SELECT content_hash FROM candidate WHERE id = ?").get(
       candidateId,
     ) as { content_hash: string };

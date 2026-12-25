@@ -150,9 +150,12 @@ Deno.test("running work comes first, and keeps the page polling", () => {
   assertEquals(say(writing), ["busy", "Writing to the files…", null, null]);
   assertEquals(say(state({ history: { job: job("undo") } }))[1], "Undoing the last write…");
   assertEquals(say(state({ response: { job: job("propose") } }))[1], "Preparing the changes…");
-  const identifying = state({ proposal: null, identification: { status: "identifying" } });
+  const identifying = state({ proposal: null, identification: { status: "new", job: job("identify") } });
   assertEquals(say(identifying)[1], "Identifying on MusicBrainz…");
   assertEquals([isLive(writing), isLive(identifying), isLive(state())], [true, true, false]);
+  const orphan = state({ proposal: null, identification: { status: "identifying" } });
+  assertEquals(isLive(orphan), false);
+  assertEquals(say(orphan)[0], "attention");
   // The bug this fixes: identification done, its automatic proposal queued: still live.
   assertEquals(isLive(state({ proposal: null, response: { job: job("propose") } })), true);
 });

@@ -225,9 +225,17 @@ function JobRow(
         <span class={`tm-badge tm-inline${badge.tone ? ` tm-badge-${badge.tone}` : ""}`}>{badge.label}</span>
       </td>
       <td>
-        <div class="tm-muted" title={when(j.finishedAt ?? j.startedAt ?? j.createdAt)}>{jobDetail(j, now)}</div>
+        <div
+          class="tm-muted"
+          title={when(j.state === "queued" && j.attempts > 0 ? j.runAfter : j.finishedAt ?? j.startedAt ?? j.createdAt)}
+        >
+          {jobDetail(j, now)}
+        </div>
         {j.error && (
-          <div class={j.state === "failed" ? "tm-error tm-job-error" : "tm-muted tm-job-error"}>{j.error}</div>
+          <div class={j.state === "failed" ? "tm-error tm-job-error" : "tm-muted tm-job-error"}>
+            {j.state === "queued" || j.state === "cancelled" ? "Last error: " : ""}
+            {j.error}
+          </div>
         )}
       </td>
       <td class="tm-actions-cell">

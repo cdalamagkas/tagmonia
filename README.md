@@ -76,8 +76,11 @@ MusicBrainz does not have yet can be tagged from another source and added to Mus
 
 **Library**
 
-- A folder tree beside the release list, with a status filter (changes ready, needs a choice, not identified, no
-  match, complete), sorting, and bulk actions: identify again, fingerprint, submit fingerprints, or write every release whose changes are ready.
+- Browse by folder, show a specific status or use **Hide** under **All active** to exclude several statuses at once.
+  Select releases to identify, fingerprint, submit fingerprints or write ready changes.
+- Select **Ignore** to hide releases and skip automatic identification. Find them under **Status → Ignored** to restore them.
+- Select two or more releases in the same folder and choose **Merge releases** to identify their files together.
+  The grouping survives rescans. Merging discards individual matches and review edits and leaves audio files untouched.
 - An inbox for new music: albums copied there are picked up by themselves, prepared, and move into the library when
   you write them.
 - Tells Jellyfin to re-read exactly the albums it changed.

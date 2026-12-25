@@ -171,7 +171,7 @@ function statusOf(s: ReleaseState): ReleaseStatus {
     };
   }
   if (pr.job) return { tone: "busy", sentence: "Preparing the changes…", primary: null, secondary: [] };
-  if (ident.job || ident.status === "identifying") {
+  if (ident.job) {
     return { tone: "busy", sentence: "Identifying on MusicBrainz…", primary: null, secondary: [] };
   }
   const submitting = submissionStatus(s);
@@ -248,6 +248,13 @@ function statusOf(s: ReleaseState): ReleaseStatus {
 
   // No proposal yet: identification decides.
   switch (ident.status) {
+    case "identifying":
+      return {
+        tone: "attention",
+        sentence: "Identification stopped. Choose Identify again to retry.",
+        primary: null,
+        secondary: [],
+      };
     case "new":
     case "changed":
       return {

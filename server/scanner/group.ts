@@ -46,6 +46,7 @@ export function albumKey(tags: CanonicalTags): string | undefined {
 }
 
 export interface GroupFile {
+  mergeKey?: string | null;
   path: string;
   folder: string;
   tags: CanonicalTags;
@@ -94,7 +95,7 @@ export function groupUnit(root: string, files: GroupFile[]): Group[] {
   const looseByFolder = new Map<string, GroupFile[]>();
   for (const f of files) {
     if (!inUnit(root, f.folder)) throw new Error(`${f.path} is not in unit "${root}"`);
-    if (albumKey(f.tags)) continue;
+    if (f.mergeKey || albumKey(f.tags)) continue;
     const l = looseByFolder.get(f.folder);
     if (l) l.push(f);
     else looseByFolder.set(f.folder, [f]);
@@ -104,7 +105,7 @@ export function groupUnit(root: string, files: GroupFile[]): Group[] {
   );
   const buckets = new Map<string, GroupFile[]>();
   for (const f of files) {
-    const k = albumKey(f.tags) ?? (together.has(f.folder) ? `loose:${f.folder}` : `loose-file:${f.path}`);
+    const k = f.mergeKey ?? albumKey(f.tags) ?? (together.has(f.folder) ? `loose:${f.folder}` : `loose-file:${f.path}`);
     const b = buckets.get(k);
     if (b) b.push(f);
     else buckets.set(k, [f]);
@@ -119,7 +120,11 @@ export function groupUnit(root: string, files: GroupFile[]): Group[] {
       paths: members.map((m) => m.path),
       hintArtist: mode(members.map((m) => m.tags.albumartist ?? m.tags.artist)),
       hintAlbum: mode(members.map((m) => m.tags.album)),
-      hintMbid: mode(members.map((m) => m.tags.musicbrainz_albumid)),
+      hintMbid: k.startsWith("manual:") && new Set(
+            members.map((m) => m.tags.musicbrainz_albumid).filter(Boolean),
+          ).size > 1
+        ? null
+        : mode(members.map((m) => m.tags.musicbrainz_albumid)),
       loose: k.startsWith("loose"),
     });
   }

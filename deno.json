@@ -24,13 +24,13 @@
     "taglib-wasm": "npm:taglib-wasm@2.4.1",
     "preact": "npm:preact@10.29.8",
     "preact/": "npm:/preact@10.29.8/",
-    "vite": "npm:vite@7.3.7",
+    "vite": "npm:vite@7.3.8",
     "@preact/preset-vite": "npm:@preact/preset-vite@2.10.6"
   },
   "tasks": {
     "dev": "deno task dev:server & deno task dev:web",
     "dev:server": "mkdir -p dev/music dev/config && TAGMONIA_MUSIC_DIR=dev/music TAGMONIA_CONFIG_DIR=dev/config deno run --watch=server/ --allow-net --allow-read --allow-write --allow-env --allow-run=python3,fpcalc server/main.ts",
-    "dev:web": "deno task web:install && deno run -A npm:vite@7.3.7 web --host 0.0.0.0",
+    "dev:web": "deno task web:install && deno run -A npm:vite@7.3.8 web --host 0.0.0.0",
     "start": "deno run --allow-net --allow-read --allow-write --allow-env --allow-run=python3,fpcalc server/main.ts",
     "test": "deno test --allow-read --allow-write --allow-env --allow-run=python3,fpcalc tests/",
     "test:tagio": "deno test --allow-read --allow-write --allow-env --allow-run=python3,fpcalc tests/tagio/",
@@ -39,7 +39,7 @@
     "check": "deno check server/ shared/ web/src/ tests/ scripts/",
     "lint": "deno lint",
     "fmt": "deno fmt",
-    "build": "deno task check && deno task web:install && deno run -A npm:vite@7.3.7 build web",
+    "build": "deno task check && deno task web:install && deno run -A npm:vite@7.3.8 build web",
     "web:install": "deno install --entrypoint web/vite.config.ts web/src/main.tsx"
   },
   "fmt": {
