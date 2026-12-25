@@ -655,7 +655,8 @@ function EditionPicker(
 }
 
 function nothingYet(d: IdentificationDto, busy: boolean): string {
-  if (busy || d.status === "identifying") return "Identifying on MusicBrainz…";
+  if (busy) return "Identifying on MusicBrainz…";
+  if (d.status === "identifying") return "Identification stopped. Choose Identify again to retry.";
   if (d.status === "new" || d.status === "changed") return "Not identified yet; identification runs after each scan.";
   if (d.status === "error") return `Identification failed: ${d.error ?? "unknown error"}`;
   return "No release on MusicBrainz fits these files well enough.";
@@ -694,7 +695,7 @@ export function Identification(
 ) {
   const [error, setError] = useState<string | null>(null);
   // MusicBrainz's 1 request per second makes identification take a few seconds; the page polls meanwhile.
-  const busy = !!data.job || data.status === "identifying";
+  const busy = !!data.job;
   const v = matchView(data, proposal);
 
   const run = (fn: () => Promise<unknown>) => {

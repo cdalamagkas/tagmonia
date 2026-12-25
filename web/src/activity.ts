@@ -67,7 +67,8 @@ export function jobDetail(j: ActivityJobDto, now: number): string {
     }
     case "queued":
       if (j.attempts > 0) {
-        return `Attempt ${j.attempts} of ${j.maxAttempts} failed; trying again ${relative(j.runAfter, now)}`;
+        const retry = j.runAfter > now ? `retry scheduled ${relative(j.runAfter, now)}` : "retry waiting in queue";
+        return `Attempt ${j.attempts} of ${j.maxAttempts} failed · ${retry}`;
       }
       return j.runAfter > now ? `Waits until ${relative(j.runAfter, now)}` : `Queued ${relative(j.createdAt, now)}`;
     case "failed":

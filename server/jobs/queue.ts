@@ -3,7 +3,7 @@
  * a restart resumes them. One worker runs one job at a time; long work never
  * runs inside a request handler.
  */
-import type { Db } from "../db/db.ts";
+import { type Db, transaction } from "../db/db.ts";
 import type { Logger } from "../log.ts";
 
 export type JobState = "queued" | "running" | "done" | "failed" | "cancelled";
@@ -123,6 +123,7 @@ export class JobQueue {
   #first = new Set<string>();
   /** Kinds whose failed jobs the user may run again as they were (D91). */
   #retry = new Set<string>();
+  #queuedCancellation = new Map<string, (job: Job) => void>();
   #running = false;
   #loop?: Promise<void>;
   #wake?: () => void;
@@ -141,8 +142,16 @@ export class JobQueue {
    *
    * `retry`: a failed job of this kind can be queued again with the same payload from the Activity page (D91). Only
    * for work that is safe to repeat without the checks its button makes: not a write, an undo or a submission.
+   *
+   * `onQueuedCancel`: clean up in the cancellation transaction when no running handler can do so.
    */
-  register(kind: string, handler: JobHandler, opts: { first?: boolean; retry?: boolean } = {}): void {
+  register(
+    kind: string,
+    handler: JobHandler,
+    opts: { first?: boolean; retry?: boolean; onQueuedCancel?: (job: Job) => void } = {},
+  ): void {
+    if (opts.onQueuedCancel) this.#queuedCancellation.set(kind, opts.onQueuedCancel);
+    else this.#queuedCancellation.delete(kind);
     this.#handlers.set(kind, handler);
     if (opts.first) this.#first.add(kind);
     else this.#first.delete(kind);
@@ -292,9 +301,16 @@ export class JobQueue {
   /** Queued jobs are cancelled at once; a running job is asked to stop via its signal. */
   cancel(id: number): Job | undefined {
     const now = this.#opts.now();
-    this.#db.prepare(
-      "UPDATE job SET state = 'cancelled', finished_at = ? WHERE id = ? AND state = 'queued'",
-    ).run(now, id);
+    const cancelled = transaction(this.#db, () => {
+      const row = this.#db.prepare(
+        "UPDATE job SET state = 'cancelled', finished_at = ? WHERE id = ? AND state = 'queued' RETURNING *",
+      ).get(now, id) as JobRow | undefined;
+      if (!row) return;
+      const job = toJob(row);
+      this.#queuedCancellation.get(job.kind)?.(job);
+      return job;
+    });
+    if (cancelled) return cancelled;
     this.#db.prepare("UPDATE job SET cancel_requested = 1 WHERE id = ? AND state = 'running'").run(id);
     if (this.#current?.id === id) this.#current.abort.abort(new DOMException("cancelled", "AbortError"));
     return this.get(id);
