@@ -59,7 +59,7 @@ export function releaseChanges(
     }
     const hash = (db.prepare("SELECT content_hash FROM candidate WHERE id = ?").get(id) as { content_hash: string })
       .content_hash;
-    const w = coverWrites(getCover(db, p.id));
+    const w = coverWrites(getCover(db, p.id), p.fields.length > 0);
     // One list of the library's paths for every album's rename preview, not one per album.
     if (naming?.renameLibrary || inInbox(db, id) || destinationOf(db, id) !== null) {
       taken ??= new TakenNames(

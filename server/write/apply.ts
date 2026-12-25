@@ -267,7 +267,7 @@ export async function writeProposal(deps: WriteDeps, proposalId: number, signal?
     locked: f.locked,
   })));
   const cover = getCover(db, proposal.id);
-  const coverPlan = coverWrites(cover);
+  const coverPlan = coverWrites(cover, proposal.fields.length > 0);
   if ((coverPlan.embed || coverPlan.folder) && !deps.covers) throw new Error("cover art is not configured");
   let front: Picture | null = null;
   if (coverPlan.embed && cover?.embed) {
@@ -420,10 +420,14 @@ export async function writeProposal(deps: WriteDeps, proposalId: number, signal?
   }
 
   await refreshCandidateHash(db, proposal.candidateId);
-  let status = statusOf(written, skipped, failed);
+  // A rename or folder cover alone counts as a write. An empty batch must stay open for review.
+  const empty = !written && !skipped && !failed;
+  const batchError = renameError ??
+    (empty ? "No files were written. Check the track mapping and selected changes." : null);
+  let status: BatchStatus = empty ? "failed" : statusOf(written, skipped, failed);
   if (renameError && status === "done") status = "partial";
   transaction(db, () => {
-    finishBatch(db, batchId, { status, written, skipped, failed }, renameError, now());
+    finishBatch(db, batchId, { status, written, skipped, failed }, batchError, now());
     // Fully written: done. Anything skipped or failed: back to review, so it can be rebuilt and retried.
     setProposalState(db, proposal.id, status === "done" ? "written" : "needs_review", now());
     if (status === "done" && written > 0) {
@@ -439,6 +443,7 @@ export async function writeProposal(deps: WriteDeps, proposalId: number, signal?
         );
     }
   });
+  if (empty) throw new Error(batchError!);
   return { batchId, status, written, skipped, failed };
 }
 

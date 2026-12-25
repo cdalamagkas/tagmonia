@@ -195,6 +195,9 @@ Deno.test("the user's track mapping (D89): saved, shown over the match, validate
       "not one of the matches",
     );
 
+    const automatic = before.mapping.pairs.map(({ trackId, fileId }) => ({ trackId, fileId }));
+    assertEquals((await put({ releaseMbid, pairs: automatic })).status, 200);
+    assertEquals((await get()).userMapping, true, "confirming the displayed assignment pins it without editing");
     const res = await put({ releaseMbid, pairs });
     assertEquals(res.status, 200);
     assertEquals(await res.json(), { job: null }, "no proposal for this release yet, so nothing to rebuild");

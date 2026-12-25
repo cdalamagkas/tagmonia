@@ -3,11 +3,14 @@
  * the front cover is replaced and other pictures kept, picture bytes are backed
  * up and restored exactly, and cover.jpg is written, put back or removed.
  */
-import { assert, assertEquals } from "@std/assert";
+import { assert, assertEquals, assertRejects } from "@std/assert";
 import { join } from "node:path";
 import { coverCachePath, sha256Hex } from "../../server/covers/fetch.ts";
 import { type CoverProposal, saveCover, setCoverDecision } from "../../server/db/repo/covers.ts";
-import { saveProposal, setProposalState } from "../../server/db/repo/proposals.ts";
+import { JobQueue } from "../../server/jobs/queue.ts";
+import { writeBlocker } from "../../server/write/checks.ts";
+import { releaseChanges } from "../../server/library/summary.ts";
+import { getProposal, saveProposal, setProposalState } from "../../server/db/repo/proposals.ts";
 import { nullLogger } from "../../server/log.ts";
 import { buildFieldProposals } from "../../server/proposal/build.ts";
 import { scanLibrary } from "../../server/scanner/scan.ts";
@@ -54,12 +57,12 @@ async function setup(opts: { folderImage?: Uint8Array } = {}) {
   await Deno.writeFile(coverCachePath(cacheDir, sha, "image/jpeg"), COVER);
   const image = { sha256: sha, mime: "image/jpeg" as const, width: 1200, height: 1200, size: COVER.length, url: "x" };
 
-  const propose = async (cover: Partial<CoverProposal> = {}) => {
+  const propose = async (cover: Partial<CoverProposal> = {}, mapped = true) => {
     // Tags proposed exactly as they are: only the cover changes.
     const build = buildFieldProposals({
       candidateId,
       files,
-      mapping: files.map((f, i) => ({ fileId: f.id, trackId: `t${i}` })),
+      mapping: mapped ? files.map((f, i) => ({ fileId: f.id, trackId: `t${i}` })) : [],
       proposed: { release: {}, tracks: new Map(files.map((f, i) => [`t${i}`, { title: f.tags.title }])) },
       snapshotId: null,
       locks: [],
@@ -195,8 +198,24 @@ Deno.test("'keep current' writes no cover at all", async () => {
   setProposalState(s.db, id, "needs_review", 1);
   setCoverDecision(s.db, id, "kept_current", 2);
   setProposalState(s.db, id, "approved", 3);
-  const r = await writeProposal(s.deps, id);
-  assertEquals(r.written, 0);
+  await assertRejects(() => writeProposal(s.deps, id), Error, "No files were written");
+  assertEquals(getProposal(s.db, id)!.state, "needs_review");
   assertEquals(await picturesOf(s), before);
   assertEquals(await Deno.lstat(s.abs("Album/cover.jpg")).catch(() => null), null);
+});
+
+Deno.test("an embedded cover without mapped files cannot make a release ready or complete a write", async () => {
+  await using s = await setup();
+  const id = await s.propose({ mode: "embed_full", folder: null, folderPath: null, folderStatus: null }, false);
+  const p = getProposal(s.db, id)!;
+  const queue = new JobQueue(s.db, { logger: nullLogger });
+  assertEquals(releaseChanges(s.db, undefined, [p.candidateId]).get(p.candidateId)?.count, 0);
+  assert(writeBlocker(s.db, queue, p)?.includes("No files are mapped"));
+  await assertRejects(() => writeProposal(s.deps, id), Error, "No files were written");
+  assertEquals(getProposal(s.db, id)!.state, "needs_review");
+  assertEquals(s.db.prepare("SELECT status FROM write_batch").get()?.status, "failed");
+  const folder = await s.propose({}, false);
+  assertEquals(writeBlocker(s.db, queue, getProposal(s.db, folder)!), null);
+  const r = await writeProposal(s.deps, folder);
+  assertEquals([r.status, r.written], ["done", 1]);
 });

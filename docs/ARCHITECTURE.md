@@ -470,6 +470,8 @@ The picker's alternatives come from the best release's **release group**, browse
 
 Matching produces an explicit mapping from file to (medium, position). Mapping uses duration and title similarity with the Hungarian algorithm, so files in the wrong order still map correctly. Unmapped files and unmatched release tracks are shown in the review UI. The Match tab lists every release track (title, length) beside the file on it, shown by its file name **and** its current title, track number and length, since either the name or the tags can be the wrong one (D88).
 
+**Confirming an automatic mapping (D95)** saves the displayed track assignments with **Confirm mapping**, including tracks without files. Identification and proposal building use the same search terms for matching. A corrected title applies to a single readable file. Review still compares against the original tags.
+
 **Correcting it by hand (D89).** Each release track has a dropdown of the folder's files, each labelled by its name and its current tags; choosing a file that is on another track swaps the two. The choices are a draft until **Save mapping**, which stores every track's file (or none) in `mapping_override` for that candidate and release and rebuilds the proposal if it is for that release. The saved pairing replaces the automatic one whole: a file it places nowhere is left off the release. The Match tab shows it over the stored match, with each pair's fit computed against the files as they are now, and the proposal job uses it in place of the Hungarian mapping; the match's score stays identification's. **Reset to automatic** deletes it. Only MusicBrainz releases, and only matches stored once every track kept its id, title and length (older ones say to identify again).
 
 ---
@@ -1104,6 +1106,7 @@ Accepted and built 2026-11-25, after Phase 5 part 2, in four PRs (the Changes ta
 | D92 | 2026-12-16 | Discogs requests use `Authorization` for consumer credentials. The Harmony adapter corrects the pinned provider’s `Authentication` header and reports HTTP failures before snapshot storage hides the status. | Modify the submodule | Keep the upstream pin and match the Settings test. |
 | D93 | 2026-12-16 | In `embed_full` mode, skip a proposed replacement with fewer pixels than an existing mapped front cover. A preferred source can return a smaller original after another source supplied a larger one. For changed embeds, read one front per MIME type and byte length through TagIO. A read error skips the cover and leaves tag proposals available. Sized embeds and folder writes retain D49 behavior. |
 | D94 | 2026-12-25 | At startup, mark identifying releases with no queued or running identification job as interrupted (`error`). Preserve matches and leave retrying to the user. This repairs cancelled retries from older versions without restarting cancelled work. |
+| D95 | 2026-12-26 | Use the same corrected evidence when identifying and proposing. Allow users to confirm an automatic MusicBrainz mapping without changing it. An embedded cover requires a mapped file. A write that performs no operation stays in review and reports an error. |
 
 ---
 

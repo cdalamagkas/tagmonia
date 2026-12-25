@@ -2,6 +2,7 @@
  * Whether a proposal may be written now (§11.3 step 1, §10.3 rule 4): the same rules for the Write button and for
  * bulk writes from the library (D75). Null when it may; otherwise why not, in the user's words.
  */
+import { coverWrites, getCover } from "../db/repo/covers.ts";
 import type { Db } from "../db/db.ts";
 import { isUnresolved, type StoredProposal } from "../db/repo/proposals.ts";
 import type { JobQueue } from "../jobs/queue.ts";
@@ -16,6 +17,9 @@ export function writeBlocker(db: Db, queue: JobQueue, p: StoredProposal): string
   // Files changed since the proposal was built.
   if (cand.content_hash !== p.basedOnHash) {
     return "The files changed since this proposal was built; build it again first";
+  }
+  if (!p.fields.length && !coverWrites(getCover(db, p.id), false).folder) {
+    return "No files are mapped. Check the track mapping on the Match tab before writing.";
   }
   // A field whose sources disagree waits for the user's choice (D48).
   const open = p.fields.filter(isUnresolved).length;

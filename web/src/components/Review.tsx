@@ -826,7 +826,13 @@ export function Review(
           })}
         </div>
 
-        {nothing && <p class="tm-muted">Nothing to change: the files already have these tags.</p>}
+        {nothing && (
+          <p class="tm-muted">
+            {p.unmappedFiles.length
+              ? "Check the unmapped files on the Match tab before writing."
+              : "Nothing to change: the files already have these tags."}
+          </p>
+        )}
       </section>
 
       {open && !nothing && (
