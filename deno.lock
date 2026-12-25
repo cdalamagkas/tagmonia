@@ -897,6 +897,7 @@
     }
   },
   "redirects": {
+    "https://esm.sh/toygrad@%5E2.6.0?target=denonext": "https://esm.sh/toygrad@2.6.0?target=denonext",
     "https://esm.sh/toygrad@^2.6.0?target=denonext": "https://esm.sh/toygrad@2.6.0?target=denonext"
   },
   "remote": {
