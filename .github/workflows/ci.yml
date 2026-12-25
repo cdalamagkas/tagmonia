@@ -30,7 +30,7 @@ jobs:
       - name: Test
         run: scripts/dk deno task test
       - name: Build SPA
-        run: scripts/dk sh -c "deno task web:install && deno run -A npm:vite@7.3.7 build web"
+        run: scripts/dk sh -c "deno task web:install && deno run -A npm:vite@7.3.8 build web"
 
   image:
     runs-on: ubuntu-24.04

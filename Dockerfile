@@ -7,7 +7,7 @@
 FROM --platform=$BUILDPLATFORM denoland/deno:debian-2.9.8 AS web
 WORKDIR /app
 COPY . .
-RUN deno task web:install && deno run -A npm:vite@7.3.7 build web
+RUN deno task web:install && deno run -A npm:vite@7.3.8 build web
 
 # The server's dependencies are cached for the target platform: Deno installs every npm package of the lock file
 # for the platform it runs on (esbuild's native binary among them), and --cached-only then finds them (D73).

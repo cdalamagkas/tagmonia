@@ -11,13 +11,13 @@
     "jsr:@std/internal@^1.0.14": "1.0.14",
     "jsr:@std/path@1.1.6": "1.1.6",
     "jsr:@std/uuid@1": "1.1.2",
-    "npm:@preact/preset-vite@2.10.6": "2.10.6_@babel+core@7.29.13_vite@7.3.7_preact@10.29.8",
+    "npm:@preact/preset-vite@2.10.6": "2.10.6_vite@7.3.8",
     "npm:hash-wasm@4.12.0": "4.12.0",
     "npm:hono@4.13.17": "4.13.17",
     "npm:oauth4webapi@3.8.8": "3.8.8",
     "npm:preact@10.29.8": "10.29.8",
     "npm:taglib-wasm@2.4.1": "2.4.1",
-    "npm:vite@7.3.7": "7.3.7",
+    "npm:vite@7.3.8": "7.3.8",
     "npm:zod@4.6.7": "4.6.7"
   },
   "jsr": {
@@ -372,7 +372,7 @@
     "@msgpack/msgpack@3.1.3": {
       "integrity": "sha512-47XIizs9XZXvuJgoaJUIE2lFoID8ugvc0jzSHP+Ptfk8nTbnR8g788wv48N03Kx0UkAv559HWRQ3yzOgzlRNUA=="
     },
-    "@preact/preset-vite@2.10.6_@babel+core@7.29.13_vite@7.3.7_preact@10.29.8": {
+    "@preact/preset-vite@2.10.6_vite@7.3.8": {
       "integrity": "sha512-ZZ5RIT2ZVXg8UxRA8VZpoT8CdpDG7RFIqOT4bELqNBp85+HKvQBbgmh3gsoW1UOQXx26TLe+ZRNKI7q281Kckw==",
       "dependencies": [
         "@babel/core",
@@ -404,7 +404,7 @@
     "@prefresh/utils@1.2.1": {
       "integrity": "sha512-vq/sIuN5nYfYzvyayXI4C2QkprfNaHUQ9ZX+3xLD8nL3rWyzpxOm1+K7RtMbhd+66QcaISViK7amjnheQ/4WZw=="
     },
-    "@prefresh/vite@2.4.12_preact@10.29.8_vite@7.3.7": {
+    "@prefresh/vite@2.4.12_preact@10.29.8_vite@7.3.8": {
       "integrity": "sha512-FY1fzXpUjiuosznMV0YM7XAOPZjB5FIdWS0W24+XnlxYkt9hNAwwsiKYn+cuTEoMtD/ZVazS5QVssBr9YhpCQA==",
       "dependencies": [
         "@babel/core",
@@ -859,7 +859,7 @@
       ],
       "bin": true
     },
-    "vite-prerender-plugin@0.5.14_vite@7.3.7": {
+    "vite-prerender-plugin@0.5.14_vite@7.3.8": {
       "integrity": "sha512-X2w9AS1OhwEUec9HSryGAmEnEQJGhW6eFoiCVJv8BfOTVpM8SOjk75cEw/IC28APDHZudeIRbP8Sp7wfABq+Aw==",
       "dependencies": [
         "kolorist",
@@ -871,8 +871,8 @@
         "vite"
       ]
     },
-    "vite@7.3.7": {
-      "integrity": "sha512-AHEzTORMbi7/7aXp7w7KZ5+DCUdSeLsJz0grY8xHpc9DHdYb0vQu6DqJfm2tOw3gDExNgPgnJTXxM6syYFHaCA==",
+    "vite@7.3.8": {
+      "integrity": "sha512-3tTi78MAKhVk9h+YZVXMQ8POmneJuE97QUPAWtJghHzhH7BAyiqQOC2KZh1DWOsu/USB2cRXhznPByaabvYXfw==",
       "dependencies": [
         "esbuild",
         "fdir",
@@ -1058,7 +1058,7 @@
       "npm:oauth4webapi@3.8.8",
       "npm:preact@10.29.8",
       "npm:taglib-wasm@2.4.1",
-      "npm:vite@7.3.7",
+      "npm:vite@7.3.8",
       "npm:zod@4.6.7"
     ],
     "members": {
