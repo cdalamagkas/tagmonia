@@ -145,6 +145,7 @@ function Mapping(
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const dirty = !!draft && !!saved && !sameAssignment(draft, saved);
+  const toSave = dirty ? draft : !m.userMapping && m.mapping.pairs.length > 0 ? saved : null;
   const rows = mappingRows(m, files, dirty ? draft : null);
   const byId = new Map(files.map((f) => [f.id, f]));
   const choices = files.filter((f) => !f.readError).map((f) => mappedFile(f.id, byId))
@@ -293,14 +294,18 @@ function Mapping(
           </table>
         </div>
       )}
-      {dirty && (
+      {toSave && (
         <div class="tm-actions">
-          <button type="button" class="tm-button" disabled={locked} onClick={() => act(() => onSave(draft!))}>
-            Save mapping
+          <button type="button" class="tm-button" disabled={locked} onClick={() => act(() => onSave(toSave))}>
+            {dirty ? "Save mapping" : "Confirm mapping"}
           </button>
-          <button type="button" class="tm-button tm-secondary" disabled={saving} onClick={() => setDraft(null)}>
-            Cancel
-          </button>
+          {dirty
+            ? (
+              <button type="button" class="tm-button tm-secondary" disabled={saving} onClick={() => setDraft(null)}>
+                Cancel
+              </button>
+            )
+            : <span class="tm-muted">Keep these assignments for this release and rebuild its proposed changes.</span>}
         </div>
       )}
     </section>

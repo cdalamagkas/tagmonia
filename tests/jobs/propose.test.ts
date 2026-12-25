@@ -3,6 +3,8 @@ import { assert, assertEquals } from "@std/assert";
 import { join } from "node:path";
 import type { Db } from "../../server/db/db.ts";
 import { getCover } from "../../server/db/repo/covers.ts";
+import { setSearchTerms } from "../../server/db/repo/search_terms.ts";
+import { matchesFor } from "../../server/db/repo/matches.ts";
 import { setMappingOverride } from "../../server/db/repo/mapping_overrides.ts";
 import { reconcileUnit, setAcoustidId, upsertFile } from "../../server/db/repo/library.ts";
 import { latestProposal, providerMatches } from "../../server/db/repo/proposals.ts";
@@ -110,6 +112,35 @@ Deno.test("the AcoustID ID fingerprinting found for a file is proposed with the 
   assertEquals(rows.map((r) => [r.fileId, r.proposed, r.status, r.origin]), [
     [files[0].id, "aaaaaaaa-0000-4000-8000-000000000001", "added", "acoustid"],
   ]);
+});
+
+Deno.test("a corrected single-file title maps the same track in Match and Changes, keeping the real current tag", async () => {
+  const { db, mb, queue, id } = await setup();
+  const track = release.media[0].tracks![1];
+  db.exec("DELETE FROM library_file WHERE path <> 'K/02.flac'");
+  db.prepare("UPDATE library_file SET path = ?, current_tags = ?").run(
+    "K/Forever.flac",
+    JSON.stringify({ title: "Recover (KDA remix)" }),
+  );
+  db.prepare("UPDATE candidate SET file_count = 1 WHERE id = ?").run(id);
+  setSearchTerms(db, id, { title: track.title });
+  registerIdentifyJob(queue, { db, mb, config: () => DEFAULT_IDENTIFY, logger: nullLogger });
+  enqueueIdentify(queue, [id], BEETHOVEN_5);
+  await queue.drain();
+  const [pair] = matchesFor(db, id)[0].mapping.pairs;
+  assertEquals(pair.trackId, track.id);
+  enqueuePropose(queue, id, BEETHOVEN_5, "user");
+  await queue.drain();
+  const p = latestProposal(db, id)!;
+  assertEquals(p.unmappedFiles, []);
+  const title = p.fields.find((f) => f.field === "title")!;
+  assertEquals([title.fileId, title.current, title.proposed], [pair.fileId, "Recover (KDA remix)", track.title]);
+  // Explicitly leaving the file unassigned still takes precedence.
+  setMappingOverride(db, id, BEETHOVEN_5, release.media[0].tracks!.map((t) => ({ trackId: t.id, fileId: null })), 1);
+  enqueuePropose(queue, id, BEETHOVEN_5, "user");
+  await queue.drain();
+  assertEquals(latestProposal(db, id)!.unmappedFiles, [pair.fileId]);
+  db.close();
 });
 
 Deno.test("the user's track mapping decides which file gets which track's tags (D89)", async () => {

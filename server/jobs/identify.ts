@@ -100,6 +100,17 @@ export function applySearchTerms(ev: CandidateEvidence, terms: SearchTerms | nul
   };
 }
 
+/** Identification and every proposal source must score the same corrected evidence.
+ * Keep the original file tags intact for the review and the checks before writing. */
+export function mappingEvidence(
+  db: Db,
+  candidateId: number,
+  hintMbid: string | null,
+  files: StoredFile[],
+): CandidateEvidence {
+  return applySearchTerms(buildEvidence(hintMbid, files), getSearchTerms(db, candidateId));
+}
+
 export function registerIdentifyJob(queue: JobQueue, deps: IdentifyJobDeps): void {
   const now = deps.now ?? Date.now;
   // Older versions left cancelled retries marked as identifying. Running jobs resume on restart.
@@ -122,7 +133,7 @@ export function registerIdentifyJob(queue: JobQueue, deps: IdentifyJobDeps): voi
 
     markIdentifying(deps.db, candidateId);
     try {
-      const ev = applySearchTerms(buildEvidence(found.release.mbid, found.files), getSearchTerms(deps.db, candidateId));
+      const ev = mappingEvidence(deps.db, candidateId, found.release.mbid, found.files);
       const fp = typeof deps.fingerprints === "function" ? await deps.fingerprints() : deps.fingerprints;
       const result = await identify(
         ev,

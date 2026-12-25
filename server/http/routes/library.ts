@@ -31,7 +31,7 @@ import {
 } from "../../db/repo/library.ts";
 import { enqueueScan, INBOX_SCAN_JOB, SCAN_JOB } from "../../jobs/scan.ts";
 import { identificationState, matchesFor, type StoredMatch } from "../../db/repo/matches.ts";
-import { buildEvidence, enqueueIdentify, identifyDedupeKey } from "../../jobs/identify.ts";
+import { enqueueIdentify, identifyDedupeKey, mappingEvidence } from "../../jobs/identify.ts";
 import { mapTracks, tracksOfMapping } from "../../identify/score.ts";
 import { clearMappingOverride, mappingOverridesFor, setMappingOverride } from "../../db/repo/mapping_overrides.ts";
 import { releaseMbidFromInput } from "../../identify/manual.ts";
@@ -287,12 +287,12 @@ function coverDto(db: Db, proposalId: number, fileIds: number[]): CoverProposalD
       url: i.url,
       preview: `/api/proposals/${proposalId}/cover/${which}`,
     };
-  const w = coverWrites(c);
+  const w = coverWrites(c, ids.length > 0);
   return {
     mode: c.mode,
     source: c.source,
     skipped: c.skipped,
-    embed: image(c.embed, "embed"),
+    embed: ids.length ? image(c.embed, "embed") : null,
     folder: image(c.folder, "folder"),
     embedStatus: c.embedStatus,
     folderStatus: c.folderStatus,
@@ -581,7 +581,7 @@ export function libraryRoutes(deps: LibraryRouteDeps) {
       const job = queue.live(identifyDedupeKey(id));
       // The user's pairing is laid over the stored match, against the files as they are now (D89).
       const overrides = mappingOverridesFor(db, id);
-      const files = overrides.size ? buildEvidence(null, getRelease(db, id)?.files ?? []).files : [];
+      const files = overrides.size ? mappingEvidence(db, id, null, getRelease(db, id)?.files ?? []).files : [];
       const body: IdentificationDto = {
         status: state.status as CandidateStatus,
         identifiedAt: state.identifiedAt,

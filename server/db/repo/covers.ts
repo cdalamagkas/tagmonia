@@ -62,10 +62,10 @@ export function getCover(db: Db, proposalId: number): CoverProposal | null {
 }
 
 /** What a write of this cover would do: embed it, save the folder file, both, or nothing. */
-export function coverWrites(c: CoverProposal | null): { embed: boolean; folder: boolean } {
+export function coverWrites(c: CoverProposal | null, hasMappedFiles: boolean): { embed: boolean; folder: boolean } {
   if (!c || c.decision === "kept_current") return { embed: false, folder: false };
   return {
-    embed: !!c.embed && c.embedStatus !== "unchanged",
+    embed: hasMappedFiles && !!c.embed && c.embedStatus !== "unchanged",
     folder: !!c.folder && !!c.folderPath && c.folderStatus !== "unchanged",
   };
 }

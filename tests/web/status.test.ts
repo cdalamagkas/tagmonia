@@ -186,6 +186,16 @@ Deno.test("an open proposal: stale, then conflicts, then changes to write, else 
   assertEquals(say(state({ proposal: none })), ["ok", "Everything is already right", null, null]);
 });
 
+Deno.test("a completely unmapped release prompts for mapping instead of claiming the tags are right", () => {
+  const p = proposal({ fields: [], unmappedFiles: [1] });
+  assertEquals(say(state({ proposal: p })), [
+    "attention",
+    "No files are mapped to tracks on this release.",
+    "match",
+    "Check mapping",
+  ]);
+});
+
 Deno.test("the cover counts as a change, in the header as in the write (problem 4)", () => {
   const coverOnly = proposal({
     fields: [field({ status: "unchanged" })],

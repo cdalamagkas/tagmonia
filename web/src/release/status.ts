@@ -201,6 +201,14 @@ function statusOf(s: ReleaseState): ReleaseStatus {
       };
     }
     const n = changesToWrite(p);
+    if (n === 0 && !p.fields.length && p.unmappedFiles.length) {
+      return {
+        tone: "attention",
+        sentence: "No files are mapped to tracks on this release.",
+        primary: { id: "match", label: "Check mapping" },
+        secondary: extra,
+      };
+    }
     if (n === 0) {
       return {
         tone: "ok",

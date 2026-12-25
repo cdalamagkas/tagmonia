@@ -48,7 +48,7 @@ import { saveCover } from "../db/repo/covers.ts";
 import { missingParentWorks, tagsFromMusicBrainz } from "../proposal/musicbrainz_tags.ts";
 import type { Cited } from "../providers/musicbrainz/client.ts";
 import { mbidSchema, type MbRelease, type MbReleaseExtras, type MbWork } from "../providers/musicbrainz/schema.ts";
-import { buildEvidence } from "./identify.ts";
+import { mappingEvidence } from "./identify.ts";
 import { getEvidenceLink, setEvidenceLink } from "../db/repo/evidence.ts";
 import { getMappingOverride } from "../db/repo/mapping_overrides.ts";
 import { youtubeRelease } from "../proposal/youtube_release.ts";
@@ -228,7 +228,7 @@ async function proposeFromMusicBrainz(
   const override = getMappingOverride(deps.db, found.release.id, rel.value.id) ??
     getMappingOverride(deps.db, found.release.id, releaseMbid);
   const { mapping } = scoreRelease(
-    buildEvidence(found.release.mbid, files),
+    mappingEvidence(deps.db, found.release.id, found.release.mbid, files),
     toReleaseView(rel.value),
     DEFAULT_SCORING,
     override,
@@ -424,7 +424,7 @@ async function proposeFromProvider(
 
   const files = found.files.filter((f) => !f.readError);
   const { mapping } = scoreRelease(
-    buildEvidence(null, files),
+    mappingEvidence(deps.db, found.release.id, null, files),
     providerReleaseView(merged, href),
     DEFAULT_SCORING,
   );
@@ -550,7 +550,7 @@ async function proposeFromYouTube(
   const proposed = tagsFromProviders(merged, "youtube");
   const files = found.files.filter((f) => !f.readError);
   const { mapping } = scoreRelease(
-    buildEvidence(null, files),
+    mappingEvidence(deps.db, found.release.id, null, files),
     providerReleaseView(merged, evidence.url),
     DEFAULT_SCORING,
   );
