@@ -12,7 +12,8 @@ const join = (parts: string[]) => parts.join("/");
 const split = (p: string) => (p ? p.split("/") : []);
 
 export function FolderPicker(
-  { initial, busy, onChoose, onCancel }: {
+  { initial, busy, onChoose, onCancel, preview = false }: {
+    preview?: boolean;
     initial: string | null;
     busy: boolean;
     onChoose: (folder: string) => void;
@@ -111,7 +112,7 @@ export function FolderPicker(
               : <button type="button" class="tm-linklike tm-crumb" onClick={c.to}>{c.label}</button>}
           </span>
         ))}
-        {fresh.length > 0 && <span class="tm-badge">new: made when you write</span>}
+        {fresh.length > 0 && <span class="tm-badge">New folder · created when files move</span>}
       </nav>
 
       {fresh.length === 0 && (
@@ -166,7 +167,8 @@ export function FolderPicker(
 
       <div class="tm-actions">
         <button type="button" class="tm-button tm-small" disabled={busy} onClick={() => onChoose(target)}>
-          Put the album in {target ? <span class="tm-path tm-on-button">{target}</span> : "the top of the library"}
+          {preview ? "Preview move to" : "Put the album in"}{" "}
+          {target ? <span class="tm-path tm-on-button">{target}</span> : "the top of the library"}
         </button>
         <button type="button" class="tm-button tm-secondary tm-small" onClick={onCancel}>Cancel</button>
       </div>

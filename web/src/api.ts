@@ -27,6 +27,7 @@ import {
   type LockRequest,
   type MappingOverrideRequest,
   type MappingOverrideResponse,
+  type MovePreview,
   type PasswordChange,
   type ProposalResponse,
   type ProposeRequest,
@@ -166,6 +167,10 @@ export const api = {
     request<void>("POST", `/api/proposals/${proposalId}/rename`, { include }),
   /** Destinations (D59): the library's folders, and the folder chosen for a release (null: the template's). */
   folders: (path: string) => request<FolderListDto>("GET", `/api/library/folders?${new URLSearchParams({ path })}`),
+  previewMove: (id: number, folder: string) =>
+    request<MovePreview>("POST", `/api/library/releases/${id}/move/preview`, { folder }),
+  move: (id: number, { folder, revision }: MovePreview) =>
+    request<JobDto>("POST", `/api/library/releases/${id}/move/confirm`, { folder, revision }),
   setDestination: (releaseId: number, folder: string | null) =>
     request<void>("PUT", `/api/library/releases/${releaseId}/destination`, { folder } satisfies DestinationRequest),
   coverDecision: (proposalId: number, body: CoverDecisionRequest) =>

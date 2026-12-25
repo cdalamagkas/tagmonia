@@ -20,7 +20,16 @@ import { folderCoverPath, readFolderCover, removeFolderCover, writeFolderCover }
 import { coverWrites, getCover } from "../db/repo/covers.ts";
 import type { Picture } from "../tagio/mod.ts";
 import { backupPictures, type PictureRef, pictureShas, readBlob, restorePictures, storeBlob } from "./blobs.ts";
-import { applyRenames, destinationOf, planRenames, type RenamePlan, TakenNames, undoRenames } from "../files/rename.ts";
+import {
+  applyRenames,
+  destinationOf,
+  planRenames,
+  type RenamePlan,
+  reverseMove,
+  setCandidateFolder,
+  TakenNames,
+  undoRenames,
+} from "../files/rename.ts";
 
 export interface WriteDeps {
   db: Db;
@@ -125,9 +134,9 @@ interface FileRow {
   candidate_id: number | null;
 }
 
-function startBatch(
+export function startBatch(
   db: Db,
-  kind: "write" | "undo",
+  kind: "write" | "move" | "undo",
   candidateId: number | null,
   proposalId: number | null,
   undoes: number | null,
@@ -188,7 +197,13 @@ async function sameShas(a: Picture[], expected: string[]): Promise<boolean> {
   return got.length === want.length && got.every((s, i) => s === want[i]);
 }
 
-function finishBatch(db: Db, batchId: number, r: Omit<BatchResult, "batchId">, error: string | null, now: number) {
+export function finishBatch(
+  db: Db,
+  batchId: number,
+  r: Omit<BatchResult, "batchId">,
+  error: string | null,
+  now: number,
+) {
   db.prepare(
     `UPDATE write_batch SET status = ?, files_written = ?, files_skipped = ?, files_failed = ?, error = ?, finished_at = ?
      WHERE id = ?`,
@@ -230,7 +245,7 @@ async function refreshAfterWrite(
   }
 }
 
-async function refreshCandidateHash(db: Db, candidateId: number) {
+export async function refreshCandidateHash(db: Db, candidateId: number) {
   const files = db.prepare("SELECT path, size, mtime_ms FROM library_file WHERE candidate_id = ?").all(candidateId) as {
     path: string;
     size: number;
@@ -533,7 +548,7 @@ export async function undoBatch(deps: WriteDeps, batchId: number, signal?: Abort
     | { id: number; kind: string; status: BatchStatus; candidate_id: number | null; proposal_id: number | null }
     | undefined;
   if (!batch) throw new Error(`write batch ${batchId} not found`);
-  if (batch.kind !== "write" || (batch.status !== "done" && batch.status !== "partial")) {
+  if ((batch.kind !== "write" && batch.kind !== "move") || (batch.status !== "done" && batch.status !== "partial")) {
     throw new Error(`write batch ${batchId} cannot be undone (${batch.kind}, ${batch.status})`);
   }
   const backups = db.prepare(
@@ -544,7 +559,20 @@ export async function undoBatch(deps: WriteDeps, batchId: number, signal?: Abort
   const undoId = startBatch(db, "undo", batch.candidate_id, batch.proposal_id, batchId, now());
   let written = 0, skipped = 0, failed = 0;
   // Names first (D57): the backups know each file by the path it had when it was written.
-  const { moved, blocked } = await undoRenames(db, roots, batchId, undoId, batch.candidate_id);
+  let moved = 0;
+  let blocked = new Map<string, string>();
+  if (batch.kind === "move") {
+    try {
+      if (batch.candidate_id === null) throw new Error("The release no longer exists");
+      signal?.throwIfAborted();
+      moved = await reverseMove(db, roots, batchId, undoId, batch.candidate_id);
+    } catch (e) {
+      finishBatch(db, undoId, { status: "failed", written: 0, skipped: 0, failed: 1 }, (e as Error).message, now());
+      throw e;
+    }
+  } else {
+    ({ moved, blocked } = await undoRenames(db, roots, batchId, undoId, batch.candidate_id));
+  }
 
   for (const b of backups) {
     if (signal?.aborted) break;
@@ -628,7 +656,11 @@ export async function undoBatch(deps: WriteDeps, batchId: number, signal?: Abort
     }
   }
 
-  if (batch.candidate_id !== null) await refreshCandidateHash(db, batch.candidate_id);
+  if (batch.candidate_id !== null) {
+    // The scanner's group key must use the restored tags as well as the original paths.
+    if (batch.kind === "write" && moved) setCandidateFolder(db, batch.candidate_id);
+    await refreshCandidateHash(db, batch.candidate_id);
+  }
   // A rename-only write has no tag backups: moving the files back is the whole undo.
   if (backups.length === 0) written += moved;
   const status = statusOf(written, skipped + (backups.length === 0 ? blocked.size : 0), failed);

@@ -6,8 +6,10 @@
  */
 import { basename, dirname, extname, join } from "node:path";
 import { renderPath, renderUnder } from "../../shared/naming.ts";
-import type { Db } from "../db/db.ts";
-import { isInboxPath, Roots } from "../fs/safe_path.ts";
+import { type Db, transaction } from "../db/db.ts";
+import { INBOX, isInboxPath, Roots } from "../fs/safe_path.ts";
+import { getRelease } from "../db/repo/library.ts";
+import { groupUnit, inUnit, unitRoot } from "../scanner/group.ts";
 import { AUDIO_EXTENSIONS } from "../scanner/walk.ts";
 import type { CanonicalTags, TagChange } from "../tagio/mod.ts";
 
@@ -106,7 +108,7 @@ export class RenameError extends Error {
 /** The same file under two names (a case-only rename on a case-insensitive file system). */
 async function sameFile(a: string, b: string): Promise<boolean> {
   try {
-    const [x, y] = await Promise.all([Deno.stat(a), Deno.stat(b)]);
+    const [x, y] = await Promise.all([Deno.lstat(a), Deno.lstat(b)]);
     return x.dev === y.dev && x.ino !== null && x.ino === y.ino;
   } catch {
     return false;
@@ -155,6 +157,7 @@ export async function moveFile(fromAbs: string, toAbs: string): Promise<void> {
     await Deno.remove(tmp);
     throw new RenameError(`the copy of ${basename(fromAbs)} did not match`);
   }
+  if (a.mtime) await Deno.utime(tmp, a.atime ?? a.mtime, a.mtime);
   await Deno.rename(tmp, toAbs);
   await Deno.remove(fromAbs);
 }
@@ -184,7 +187,7 @@ export async function removeEmptyFolders(roots: Roots, folder: string, keep: str
   }
 }
 
-interface MoveRow {
+export interface MoveRow {
   kind: "audio" | "companion";
   fileId: number | null;
   from: string;
@@ -201,12 +204,20 @@ async function companions(roots: Roots, plan: RenamePlan, moving: Set<string>): 
   const out: MoveRow[] = [];
   for (const { from, to } of plan.folders) {
     const abs = await roots.resolve(from);
+    const folderFiles: MoveRow[] = [];
+    let shared = false;
     for await (const e of Deno.readDir(abs)) {
-      if (!e.isFile || isAudio(e.name)) continue;
+      if (!e.isFile) continue;
       const src = from ? `${from}/${e.name}` : e.name;
+      if (isAudio(e.name)) {
+        // A newly copied track might not have reached the index yet.
+        if (!moving.has(src)) shared = true;
+        continue;
+      }
       if (moving.has(src)) continue;
-      out.push({ kind: "companion", fileId: null, from: src, to: to ? `${to}/${e.name}` : e.name });
+      folderFiles.push({ kind: "companion", fileId: null, from: src, to: to ? `${to}/${e.name}` : e.name });
     }
+    if (!shared) out.push(...folderFiles);
   }
   return out;
 }
@@ -233,18 +244,31 @@ export async function applyRenames(
   plan: RenamePlan,
   candidateId: number,
 ): Promise<number> {
+  const todo = await prepareRenames(db, roots, plan);
+  return await executeRenames(db, roots, batchId, todo, candidateId);
+}
+
+/** Check the whole plan before moving anything. A standalone preview includes companions too. */
+export async function prepareRenames(db: Db, roots: Roots, plan: RenamePlan, standalone = false): Promise<MoveRow[]> {
   if (plan.conflicts.length) throw new RenameError(plan.conflicts.join("; "));
-  if (plan.moves.length === 0) return 0;
+  if (plan.moves.length === 0) return [];
   const ids = new Set(plan.moves.map((m) => m.fileId));
   const busy = foldersWithOtherAudio(db, plan, ids);
-  const safe = { ...plan, folders: plan.folders.filter((f) => !busy.has(f.from)) };
+  const safe = {
+    ...plan,
+    folders: plan.folders.filter((f) => !busy.has(f.from) && (!standalone || (f.from !== "" && f.from !== INBOX))),
+  };
   const rows: MoveRow[] = [
     ...plan.moves.map((m) => ({ kind: "audio" as const, fileId: m.fileId, from: m.from, to: m.to })),
     ...await companions(roots, safe, new Set(plan.moves.map((m) => m.from))),
   ];
-  // Every target checked before anything moves. Targets are always in the library, never the inbox.
+  return await preflight(roots, rows, standalone ? "move" : "write");
+}
+
+async function preflight(roots: Roots, rows: MoveRow[], mode: "write" | "move" | "undo") {
+  const targets = new Set<string>();
   for (const r of rows) {
-    if (isInboxPath(r.to)) throw new RenameError(`${r.to} is not in the library`);
+    if (mode !== "undo" && isInboxPath(r.to)) throw new RenameError(`${r.to} is not in the library`);
     let toAbs: string;
     try {
       toAbs = roots.target(r.to);
@@ -252,12 +276,44 @@ export async function applyRenames(
       throw new RenameError(`${r.to} is outside the library`);
     }
     const fromAbs = await roots.resolve(r.from);
-    if (await exists(toAbs) && !(await sameFile(fromAbs, toAbs))) {
-      if (r.kind === "audio") throw new RenameError(`${r.to} already exists`);
+    if (mode !== "write") {
+      if (fromAbs !== roots.target(r.from)) throw new RenameError(`${r.from} is a symbolic link`);
+      await checkParents(roots, r.to);
+    }
+    const targetKey = key(r.to);
+    if (targets.has(targetKey) || (await exists(toAbs) && !(await sameFile(fromAbs, toAbs)))) {
+      if (mode !== "write" || r.kind === "audio") throw new RenameError(`${r.to} already exists`);
       r.to = ""; // a companion whose name is taken stays where it is
     }
+    targets.add(targetKey);
   }
-  const todo = rows.filter((r) => r.to);
+  return rows.filter((r) => r.to);
+}
+
+// New folders may not exist yet. Reject symlinks in existing parents before creating any paths.
+async function checkParents(roots: Roots, path: string) {
+  let parent = "";
+  for (const part of path.split("/").slice(0, -1)) {
+    parent = parent ? `${parent}/${part}` : part;
+    const abs = roots.target(parent);
+    try {
+      if (!(await Deno.lstat(abs)).isDirectory) throw new RenameError(`${parent} is not a regular folder`);
+    } catch (e) {
+      if (e instanceof Deno.errors.NotFound) return;
+      throw e;
+    }
+  }
+}
+
+/** Execute only the rows returned by prepareRenames, never paths provided by a client. */
+export async function executeRenames(
+  db: Db,
+  roots: Roots,
+  batchId: number,
+  todo: MoveRow[],
+  candidateId: number,
+): Promise<number> {
+  if (!todo.length) return 0;
   const ins = db.prepare(
     "INSERT INTO file_move (write_batch_id, file_id, kind, from_path, to_path, status) VALUES (?, ?, ?, ?, ?, 'moved')",
   );
@@ -267,6 +323,18 @@ export async function applyRenames(
       await moveFile(await roots.resolve(r.from), roots.target(r.to));
       done.push(r);
     }
+    transaction(db, () => {
+      const upd = db.prepare(
+        "UPDATE library_file SET path = ?, folder = ? WHERE id = ? AND candidate_id = ? AND path = ?",
+      );
+      for (const r of done) {
+        ins.run(batchId, r.fileId, r.kind, r.from, r.to);
+        if (r.fileId !== null && !upd.run(r.to, folderOf(r.to), r.fileId, candidateId, r.from).changes) {
+          throw new RenameError("The indexed file changed during the move.");
+        }
+      }
+      setCandidateFolder(db, candidateId);
+    });
   } catch (e) {
     for (const r of done.reverse()) {
       await moveFile(roots.target(r.to), roots.target(r.from)).catch(() => {});
@@ -275,13 +343,29 @@ export async function applyRenames(
     for (const r of done) await removeEmptyFolders(roots, folderOf(r.to), keep);
     throw new RenameError(`not renamed: ${(e as Error).message}`);
   }
-  for (const r of done) ins.run(batchId, r.fileId, r.kind, r.from, r.to);
-  const upd = db.prepare("UPDATE library_file SET path = ?, folder = ? WHERE id = ?");
-  for (const r of done) if (r.fileId !== null) upd.run(r.to, folderOf(r.to), r.fileId);
-  setCandidateFolder(db, candidateId);
   const keep = destinationOf(db, candidateId);
   for (const f of new Set(done.map((r) => folderOf(r.from)))) await removeEmptyFolders(roots, f, keep);
   return done.filter((r) => r.kind === "audio").length;
+}
+
+/** A standalone move has no tag backups. Reverse exactly its journal, including companions,
+ * after checking every original path, so one conflict cannot split the album on undo. */
+export async function reverseMove(db: Db, roots: Roots, batchId: number, undoId: number, candidateId: number) {
+  const rows = db.prepare(`SELECT file_id AS fileId,kind,to_path AS "from",from_path AS "to"
+    FROM file_move WHERE write_batch_id = ? AND status = 'moved' ORDER BY id DESC`).all(
+    batchId,
+  ) as unknown as MoveRow[];
+  const current = db.prepare("SELECT 1 FROM library_file WHERE id=? AND candidate_id=? AND path=?");
+  if (
+    !rows.length ||
+    rows.some((r) => r.kind === "audio" && (r.fileId === null || !current.get(r.fileId, candidateId, r.from)))
+  ) {
+    throw new RenameError("The release has moved again. Undo the newer move first.");
+  }
+  const todo = await preflight(roots, rows, "undo");
+  const count = await executeRenames(db, roots, undoId, todo, candidateId);
+  db.prepare("UPDATE file_move SET status='undone' WHERE write_batch_id=?").run(batchId);
+  return count;
 }
 
 /** The library folder the user chose for the release (D59), or null: the template decides. */
@@ -307,17 +391,25 @@ export function recentDestinations(db: Db, limit = 8): string[] {
 
 /** The release's folder: the deepest folder holding all its files (the album folder, or a multi-disc parent). */
 export function setCandidateFolder(db: Db, candidateId: number): void {
-  const paths = (db.prepare("SELECT folder FROM library_file WHERE candidate_id = ?").all(candidateId) as {
-    folder: string;
-  }[]).map((r) => r.folder.split("/").filter(Boolean));
-  if (paths.length === 0) return;
+  const files = getRelease(db, candidateId)?.files;
+  if (!files?.length) return;
+  const paths = files.map((f) => f.folder.split("/").filter(Boolean));
   let common = paths[0];
   for (const p of paths.slice(1)) {
     let i = 0;
     while (i < common.length && i < p.length && common[i] === p[i]) i++;
     common = common.slice(0, i);
   }
-  db.prepare("UPDATE candidate SET folder = ? WHERE id = ?").run(common.join("/"), candidateId);
+  // Group keys include the unit path. Leaving the old key reserved breaks scans
+  // when a new copy of the album appears in its former folder.
+  const root = unitRoot(common.join("/"));
+  const groups = files.every((f) => inUnit(root, f.folder)) ? groupUnit(root, files) : [];
+  const folder = groups.length === 1 ? root : common.join("/");
+  // An undo can restore files beside another copy. Never take that release's key.
+  const available = groups.length === 1 &&
+    !db.prepare("SELECT 1 FROM candidate WHERE group_key = ? AND id <> ?").get(groups[0].key, candidateId);
+  const groupKey = available ? groups[0].key : JSON.stringify([folder, `moved:${candidateId}`]);
+  db.prepare("UPDATE candidate SET folder = ?, group_key = ? WHERE id = ?").run(folder, groupKey, candidateId);
 }
 
 /**
@@ -351,6 +443,7 @@ export async function undoRenames(
           | undefined;
         if (now?.path !== r.to_path) throw new RenameError("moved again since the write");
       }
+      await checkParents(roots, r.from_path);
       await moveFile(fromAbs, roots.target(r.from_path));
       mark.run(r.id);
       log.run(undoId, r.file_id, r.kind, r.to_path, r.from_path, "moved", null);
@@ -364,6 +457,5 @@ export async function undoRenames(
   }
   const keep = candidateId === null ? null : destinationOf(db, candidateId);
   for (const f of new Set(rows.map((r) => folderOf(r.to_path)))) await removeEmptyFolders(roots, f, keep);
-  if (candidateId !== null) setCandidateFolder(db, candidateId);
   return { moved, blocked };
 }

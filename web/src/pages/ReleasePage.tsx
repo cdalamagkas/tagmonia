@@ -505,6 +505,9 @@ export function ReleasePage({ id }: { id: number }) {
         {tab === "files" && (
           <>
             <Location
+              key={id}
+              readOnly={data.proposal.readOnly}
+              latest={data.history.batches[0]}
               releaseId={id}
               folder={data.detail.release.folder}
               proposal={p}

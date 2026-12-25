@@ -8,6 +8,7 @@ const KIND_LABELS: Record<string, string> = {
   identify: "Identify",
   propose: "Prepare changes",
   write: "Write tags",
+  move: "Move files",
   undo: "Undo a write",
   fingerprint: "Fingerprint",
   acoustid_submit: "Submit fingerprints to AcoustID",

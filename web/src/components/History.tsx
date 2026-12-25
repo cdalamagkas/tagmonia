@@ -149,7 +149,15 @@ export function History(
                 >
                   <span aria-hidden="true" class="tm-tree-toggle">{expanded ? "▾" : "▸"}</span>
                   <span>
-                    <strong>{b.kind === "write" ? "Wrote tags" : "Undid a write"}</strong>{" "}
+                    <strong>
+                      {b.kind === "move"
+                        ? "Move files"
+                        : b.kind === "write"
+                        ? "Wrote tags"
+                        : data.batches.some((x) => x.id === b.undoesBatchId && x.kind === "move")
+                        ? "Undo move"
+                        : "Undid a write"}
+                    </strong>{" "}
                     <span class="tm-muted">{when(b.finishedAt ?? b.startedAt)}</span>
                     <br />
                     <span class="tm-small-note">{batchSummary(b)}</span>
@@ -185,13 +193,17 @@ export function History(
               {b.error && <p class="tm-error tm-small-note">{b.error}</p>}
               {confirm === b.id && (
                 <div class="tm-bulk-confirm" role="alertdialog" aria-label="Undo this write">
-                  <p>
-                    Put back what the files had before this write
-                    {v.fields.length ? `: ${v.fields.join(", ")}` : ""}
-                    {v.cover.added + v.cover.replaced + v.cover.removed ? ", and the cover" : ""}
-                    {b.moves.some((m) => m.status === "moved") ? ", and the old file names" : ""}? The details are
-                    below.
-                  </p>
+                  {b.kind === "move"
+                    ? <p>Move these files back to their previous locations? Their tags will stay unchanged.</p>
+                    : (
+                      <p>
+                        Put back what the files had before this write
+                        {v.fields.length ? `: ${v.fields.join(", ")}` : ""}
+                        {v.cover.added + v.cover.replaced + v.cover.removed ? ", and the cover" : ""}
+                        {b.moves.some((m) => m.status === "moved") ? ", and the old file names" : ""}? The details are
+                        below.
+                      </p>
+                    )}
                   <button
                     type="button"
                     class="tm-button tm-small"

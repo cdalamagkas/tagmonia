@@ -754,9 +754,17 @@ export interface WriteFileResultDto {
   cover: "added" | "replaced" | "removed" | null;
 }
 
+/** Server-generated paths for an explicit, tag-preserving move. */
+export interface MovePreview {
+  folder: string;
+  moves: { kind: "audio" | "companion"; from: string; to: string }[];
+  conflicts: string[];
+  revision: string;
+}
+
 export interface WriteBatchDto {
   id: number;
-  kind: "write" | "undo";
+  kind: "write" | "move" | "undo";
   status: WriteBatchStatus;
   proposalId: number | null;
   /** For an undo: the write it reverted. */

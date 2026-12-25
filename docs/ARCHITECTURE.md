@@ -293,7 +293,7 @@ erDiagram
 | `proposal` | Merged metadata for one candidate + chosen match | `id`, `candidate_id`, `release_mbid` (nullable for not-in-MB), `state` (`draft`, `needs_review`, `approved`, `written`, `discarded`), `created_at` |
 | `field_proposal` | One canonical field of one file (D40: per file, since writes are per file; release-level fields repeat on each file) | `proposal_id`, `file_id`, `field`, `current_value`, `proposed_value`, `status` (`unchanged`, `changed`, `added`), `decision` (`auto`, `accepted`, `edited`, `kept_current`), `edited_value`, `locked`, `origin` (whose value is proposed), `conflict`, `resolved_from` (D48) |
 | `field_source` | Provenance for a field value | `field_proposal_id`, `provider`, `value`, `snapshot_id`, `agrees_with_proposed` |
-| `write_batch` | One user-approved write operation | `id`, `proposal_id`, `started_at`, `finished_at`, `status`, `error` |
+| `write_batch` | A write, move or undo operation | `id`, `proposal_id`, `started_at`, `finished_at`, `status`, `error` |
 | `file_backup` | Pre-write snapshot for undo, one per file (or folder image) | `write_batch_id`, `file_id`, `path`, `kind` (`tags`, `folder_image`), `tags_before`, `change`, `tags_after` (JSON), `pictures_before`, `pictures_after` (JSON refs to `/config/backups/pictures/<sha256>.bin`, D49), `status`, `error` |
 | `cover_proposal` | The release's proposed front cover, decided once for every file (D49) | `proposal_id`, `mode`, `source`, `skipped` (JSON), `embed`, `folder` (JSON: SHA-256, MIME type, size in px and bytes, URL), `embed_status`, `folder_status`, `folder_path`, `folder_current` (SHA-256 the review saw), `decision` (`auto`, `accepted`, `kept_current`) |
 | `submission` | A MusicBrainz seeding attempt (D52); outlives its proposal | `id`, `candidate_id`, `proposal_id` (set null when the proposal is replaced), `user_id`, `server`, `return_base`, `state` (`checking`, `ready`, `seeded`, `verifying`, `returned`, `failed`, `abandoned`), `duplicates` (JSON), `seed` (JSON form fields), `isrcs` (JSON), `artists` (JSON, §12.3), `artist_choices` (JSON), `release_mbid`, `error` |
@@ -704,6 +704,8 @@ Details (D41): the stale check compares, per file, every field about to change w
 
 Optional, off by default: **rename/move files** using a template (e.g. `{albumartist}/{date:4} - {album}/{discnumber}-{tracknumber:02} {title}`). Renames are journaled the same way as tag writes so they can be undone. Built (D57, [proposals/inbox-and-renaming.md](proposals/inbox-and-renaming.md)): after every tag write verified, all or nothing per album, never over an existing file, journaled in `file_move`; undo moves files back before restoring their tags. An album can also be sent to a folder the user chooses, under which only the template's album folder and file names apply (D59).
 
+**Standalone moves (D96).** Files → Location always shows the current folder. Without pending metadata changes, the user can choose a library destination and preview the paths for all files using the current indexed tags and the album part of the naming template (D59). Companions follow when the album leaves a folder it occupies alone, excluding the library and inbox roots. A preview creates no folders. Confirmation sends only the destination and a revision of the plan. Both the API and the worker recompute it and reject stale plans or occupied paths. The `move` job shares the per-release write lock, respects read-only mode, records a `move` batch without a proposal and uses the existing file journal. Undo checks the entire reverse plan before moving anything back. The chosen destination remains available for future writes.
+
 ### 11.4 TagIO implementation spike
 
 Phase 0 evaluates candidate implementations against the conformance suite (§11.5) and picks one:
@@ -1107,6 +1109,7 @@ Accepted and built 2026-11-25, after Phase 5 part 2, in four PRs (the Changes ta
 | D93 | 2026-12-16 | In `embed_full` mode, skip a proposed replacement with fewer pixels than an existing mapped front cover. A preferred source can return a smaller original after another source supplied a larger one. For changed embeds, read one front per MIME type and byte length through TagIO. A read error skips the cover and leaves tag proposals available. Sized embeds and folder writes retain D49 behavior. |
 | D94 | 2026-12-25 | At startup, mark identifying releases with no queued or running identification job as interrupted (`error`). Preserve matches and leave retrying to the user. This repairs cancelled retries from older versions without restarting cancelled work. |
 | D95 | 2026-12-26 | Use the same corrected evidence when identifying and proposing. Allow users to confirm an automatic MusicBrainz mapping without changing it. An embedded cover requires a mapped file. A write that performs no operation stays in review and reports an error. |
+| D96 | 2026-12-26 | Move a release independently of a metadata proposal (§11.3). Reuse the folder picker, naming rules, file journal and Undo. The move needs no provider access and preserves prior proposals and tag backups. |
 
 ---
 

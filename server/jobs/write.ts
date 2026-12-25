@@ -1,15 +1,17 @@
 /**
- * The `write` and `undo` jobs (§11.3). One write operation per release at a
+ * The `write`, `move` and `undo` jobs (§11.3). One write operation per release at a
  * time (shared dedupe key), and never retried: a retry would find its own
  * changes on disk and report every file as changed since review.
  */
 import { z } from "zod";
+import { moveRelease } from "../write/move.ts";
 import type { Logger } from "../log.ts";
 import { ReadOnlyError, undoBatch, type WriteDeps, writeProposal } from "../write/apply.ts";
 import type { BatchResult } from "../write/apply.ts";
 import { type Job, type JobQueue, PermanentJobError } from "./queue.ts";
 
 export const WRITE_JOB = "write";
+export const MOVE_JOB = "move";
 export const UNDO_JOB = "undo";
 
 export interface WriteJobDeps extends WriteDeps {
@@ -18,7 +20,7 @@ export interface WriteJobDeps extends WriteDeps {
   afterBatch?: (r: BatchResult) => void;
 }
 
-/** Write and undo share it: never two write operations on one release at once. */
+/** Write, move and undo share it: never two write operations on one release at once. */
 export function writeDedupeKey(candidateId: number): string {
   return `write:${candidateId}`;
 }
@@ -40,6 +42,16 @@ export function registerWriteJobs(queue: JobQueue, deps: WriteJobDeps): void {
       permanent(e);
     }
   }, { first: true });
+  queue.register(MOVE_JOB, async ({ job, signal }) => {
+    const { candidateId, folder, revision } = z.object({
+      candidateId: z.number().int().positive(),
+      folder: z.string().max(4000),
+      revision: z.string().length(64),
+    }).parse(job.payload);
+    const result = await moveRelease(deps, candidateId, folder, revision, signal);
+    deps.afterBatch?.(result);
+    return result;
+  }, { first: true });
   queue.register(UNDO_JOB, async ({ job, signal }) => {
     const p = z.object({ batchId: z.number().int().positive() }).safeParse(job.payload);
     if (!p.success) throw new PermanentJobError("invalid undo payload");
@@ -55,6 +67,13 @@ export function registerWriteJobs(queue: JobQueue, deps: WriteJobDeps): void {
 
 export function enqueueWrite(queue: JobQueue, candidateId: number, proposalId: number): Job {
   return queue.enqueue(WRITE_JOB, { proposalId }, { dedupeKey: writeDedupeKey(candidateId), maxAttempts: 1 });
+}
+
+export function enqueueMove(queue: JobQueue, candidateId: number, folder: string, revision: string): Job {
+  return queue.enqueue(MOVE_JOB, { candidateId, folder, revision }, {
+    dedupeKey: writeDedupeKey(candidateId),
+    maxAttempts: 1,
+  });
 }
 
 export function enqueueUndo(queue: JobQueue, candidateId: number, batchId: number): Job {

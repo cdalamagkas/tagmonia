@@ -81,6 +81,10 @@ MusicBrainz does not have yet can be tagged from another source and added to Mus
 - Select **Ignore** to hide releases and skip automatic identification. Find them under **Status → Ignored** to restore them.
 - Select two or more releases in the same folder and choose **Merge releases** to identify their files together.
   The grouping survives rescans. Merging discards individual matches and review edits and leaves audio files untouched.
+- Go to **Files → Location** to move an album, even after writing tags or when it has no proposal. Choose an
+  existing or new library folder, review the paths, then select **Move**. This uses the current tags and naming
+  template, keeps the audio and embedded artwork intact, and can be undone from **History**. When metadata
+  changes are pending, choose the destination there and move the files with **Write**.
 - An inbox for new music: albums copied there are picked up by themselves, prepared, and move into the library when
   you write them.
 - Tells Jellyfin to re-read exactly the albums it changed.

@@ -117,6 +117,7 @@ export function createApp(ctx: AppContext): Hono<AuthEnv> {
       naming: () => namingOf(ctx.settings),
       musicDir: config.musicDir,
       inbox: !!config.inboxDir,
+      inboxDir: config.inboxDir,
       covers,
       sources: ctx.harmony
         ? {
