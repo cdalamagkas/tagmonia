@@ -4,21 +4,21 @@
 # The Deno image is written out (no build arg) so Dependabot can update it, together with docker/dev.Dockerfile.
 # The web build runs on the builder's own platform: its output is the same for every target, so an arm64 image
 # needs no emulated Vite build (D73).
-FROM --platform=$BUILDPLATFORM denoland/deno:debian-2.9.8 AS web
+FROM --platform=$BUILDPLATFORM denoland/deno:debian-2.9.9 AS web
 WORKDIR /app
 COPY . .
 RUN deno task web:install && deno run -A npm:vite@7.3.8 build web
 
 # The server's dependencies are cached for the target platform: Deno installs every npm package of the lock file
 # for the platform it runs on (esbuild's native binary among them), and --cached-only then finds them (D73).
-FROM denoland/deno:debian-2.9.8 AS build
+FROM denoland/deno:debian-2.9.9 AS build
 WORKDIR /app
 ENV DENO_DIR=/deno-dir
 COPY . .
 COPY --from=web /app/web/dist ./web/dist
 RUN deno cache --frozen --node-modules-dir=none server/main.ts
 
-FROM denoland/deno:debian-2.9.8
+FROM denoland/deno:debian-2.9.9
 # python3-mutagen: TagIO sidecar (D7). libchromaprint-tools: fpcalc (§8). python3-pil: cover thumbnails (D50).
 # `upgrade` brings Debian's security fixes released since the base image (D73).
 RUN apt-get update \
