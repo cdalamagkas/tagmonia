@@ -3,7 +3,7 @@
 # The repo is bind-mounted; the Deno cache lives in a named volume.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-image="tagmonia-dev:latest"
+image="tagmonia-toolchain:latest"
 if [[ "${DK_REBUILD:-}" == 1 ]] || ! docker image inspect "$image" >/dev/null 2>&1; then
   docker build -q -t "$image" -f "$here/docker/dev.Dockerfile" "$here/docker" >/dev/null
 fi
