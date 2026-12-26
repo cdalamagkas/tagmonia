@@ -1,7 +1,7 @@
 /**
  * Jellyfin library refresh after writes (ARCHITECTURE.md §13, D44). Only the
  * configured server is ever called (§14.5), and the API key travels in the
- * Authorization header, never in a URL (CLAUDE.md safety rule 7).
+ * Authorization header, never in a URL (AGENTS.md safety rule 7).
  */
 import { z } from "zod";
 

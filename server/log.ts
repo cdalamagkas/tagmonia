@@ -1,5 +1,5 @@
 /**
- * Structured logging with secret redaction (ARCHITECTURE.md §14.3, CLAUDE.md
+ * Structured logging with secret redaction (ARCHITECTURE.md §14.3, AGENTS.md
  * safety rule 7). Field values whose key looks secret are replaced, and
  * credential-bearing URL parts are stripped from every string.
  */

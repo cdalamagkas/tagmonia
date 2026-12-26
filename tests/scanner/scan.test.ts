@@ -1,6 +1,6 @@
 /**
  * End-to-end scan over a library built from generated fixtures in a temp dir
- * (CLAUDE.md safety rule 1): HTTP -> job queue -> scanner -> TagIO -> SQLite -> HTTP.
+ * (AGENTS.md safety rule 1): HTTP -> job queue -> scanner -> TagIO -> SQLite -> HTTP.
  */
 import { assert, assertEquals } from "@std/assert";
 import { join } from "node:path";

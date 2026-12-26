@@ -1,5 +1,5 @@
 /**
- * API DTOs shared by the server and the web client (CLAUDE.md: never duplicate
+ * API DTOs shared by the server and the web client (AGENTS.md: never duplicate
  * DTO shapes). Type-only imports keep this file free of runtime code, so both
  * sides can use it.
  */

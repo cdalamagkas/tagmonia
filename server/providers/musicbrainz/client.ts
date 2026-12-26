@@ -4,7 +4,7 @@
  * identification (§8) and classical credits (§6.3) need.
  *
  * Every request: snapshot cache first, then the shared 1 req/s limiter with
- * Tagmonia's User-Agent (CLAUDE.md safety rule 4). Read-only; nothing here
+ * Tagmonia's User-Agent (AGENTS.md safety rule 4). Read-only; nothing here
  * submits edits.
  */
 import { z } from "zod";

@@ -114,7 +114,7 @@ Four PRs, each usable on its own:
 Added on request after PR 3: **destinations** (D59), below.
 
 Every PR is tested on temporary directories only; any check against real folders works on a copy, backed up first
-(CLAUDE.md safety rule 1).
+(AGENTS.md safety rule 1).
 
 ## PR 2 as built
 

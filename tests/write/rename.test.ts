@@ -1,5 +1,5 @@
 /**
- * Renaming on write and its undo (D57) on real audio in a temp music root (CLAUDE.md safety rule 1): the
+ * Renaming on write and its undo (D57) on real audio in a temp music root (AGENTS.md safety rule 1): the
  * production TagIO, the real scanner and the write procedure.
  */
 import { assert, assertEquals } from "@std/assert";

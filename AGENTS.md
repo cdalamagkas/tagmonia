@@ -1,4 +1,4 @@
-# CLAUDE.md — Tagmonia
+# Tagmonia contributor and coding agent instructions
 
 Tagmonia is a self-hosted web app that identifies music files, merges metadata from several providers with per-field provenance, writes Picard-compatible tags, and helps submit missing releases to MusicBrainz.
 
@@ -72,3 +72,8 @@ Run `deno task fmt`, `deno task lint` and `deno task test` before considering an
 - Small commits with imperative messages, prefixed by area: `tagio: preserve unknown frames on write`, `identify: add duration scoring`.
 - One roadmap item per pull request where practical. Update ARCHITECTURE.md in the same PR when the design changes.
 - Do not commit generated fixtures, `/config` data, `.env` files or snapshots containing credentials.
+
+## Releases
+
+Follow [the release guide](docs/RELEASING.md) and use the [release notes template](.github/RELEASE_TEMPLATE.md).
+Collect the evidence with `scripts/release_notes.sh`. Present the edited notes for review before tagging or publishing.

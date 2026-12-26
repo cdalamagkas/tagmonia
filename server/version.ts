@@ -23,6 +23,6 @@ export { PROJECT_URL } from "../shared/project.ts";
 import { PROJECT_URL } from "../shared/project.ts";
 /**
  * MusicBrainz requires `AppName/version ( contact )` on every request, where the
- * contact is a URL or email (§9.3, CLAUDE.md safety rule 4). The project URL is the contact.
+ * contact is a URL or email (§9.3, AGENTS.md safety rule 4). The project URL is the contact.
  */
 export const USER_AGENT = `Tagmonia/${VERSION} ( ${PROJECT_URL} )`;

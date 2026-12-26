@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | Status | Draft 1, design baseline for implementation |
-| Audience | Maintainer, and the Claude Code agent implementing it |
+| Audience | Maintainers, contributors and coding agents |
 | Last updated | 2026-11-23 (Phase 0 findings: D7–D15) |
 
 This document is the source of truth for design decisions. When implementation reveals that a decision is wrong, update this file in the same pull request as the code change, and record the change in [§17 Decision log](#17-decision-log).
@@ -180,7 +180,7 @@ Harmony is TypeScript; most modules use web standards and run outside its Fresh 
 tagmonia/
 ├── docs/
 │   └── ARCHITECTURE.md        # this file
-├── CLAUDE.md                  # agent instructions (root so Claude Code loads it automatically)
+├── AGENTS.md                  # shared instructions for coding agents
 ├── LICENSE                    # GPL-3.0 (D17)
 ├── README.md
 ├── THIRD_PARTY_NOTICES.md
@@ -1029,7 +1029,8 @@ Accepted and built 2026-11-25, after Phase 5 part 2, in four PRs (the Changes ta
 | D13 | 2026-11-23 | All development and test tooling runs in Docker (`docker/dev.Dockerfile`, `scripts/dk`); CI uses the same image | Install Deno, ffmpeg and mutagen on the host | Maintainer requirement; local runs and CI stay identical. |
 | D14 | 2026-11-23 | The image runs the server from source with `deno run --cached-only`; `deno task build` = type check + SPA build | `deno compile` | The Python sidecar must exist on the real filesystem, which a compiled binary's embedded files do not provide. |
 | D15 | 2026-11-23 | `ARCHITECTURE.md` lives in `docs/`; `CLAUDE.md` lives in the repository root. `deno fmt` excludes both | Both in `docs/` | The maintainer moved the docs to `docs/`, then asked for `CLAUDE.md` where Claude Code loads it automatically (the root). fmt would otherwise reflow and re-align their Markdown tables. |
-| D16 | 2026-11-23 | Bandcamp and Beatport approved as **opt-in** providers (exception to CLAUDE.md safety rule 6) | Drop them | Maintainer decision. Neither offers an official API, and both are useful for releases missing from MusicBrainz (Phase 5). They are never on by default, use only Harmony's fixed hosts and the same rate limiting, and must degrade to "unavailable" when page markup changes. The adapter marks them in `OPT_IN_PROVIDERS`. |
+| D15a | 2026-12-26 | Supersede D15’s instruction filename. Keep shared coding instructions in [AGENTS.md](../AGENTS.md) at the repository root and exclude it from `deno fmt`. | Maintain agent-specific files | Codex and other compatible agents can load the same safety rules, testing conventions and release process from one file. |
+| D16 | 2026-11-23 | Bandcamp and Beatport approved as **opt-in** providers (exception to AGENTS.md safety rule 6) | Drop them | Maintainer decision. Neither offers an official API, and both are useful for releases missing from MusicBrainz (Phase 5). They are never on by default, use only Harmony's fixed hosts and the same rate limiting, and must degrade to "unavailable" when page markup changes. The adapter marks them in `OPT_IN_PROVIDERS`. |
 | D17 | 2026-11-23 | Tagmonia is licensed **GPL-3.0** | MIT, AGPL-3.0 | Maintainer decision. Compatible with mutagen (GPL-2.0-or-later, D7) and Harmony (MIT). |
 | D18 | 2026-11-23 | User-Agent contact = project URL `https://github.com/cdalamagkas/tagmonia` | Email address | MusicBrainz accepts a URL or an email as the contact; the repository URL avoids publishing a personal address. |
 | D19 | 2026-11-23 | SQLite through Deno's built-in `node:sqlite` | `jsr:@db/sqlite` (FFI), `npm:better-sqlite3` (native add-on) | No dependency, no native binary or FFI download at runtime, works on amd64 and arm64. Supports WAL, JSON functions and `RETURNING` (SQLite 3.53). The database file is created `0600`. |

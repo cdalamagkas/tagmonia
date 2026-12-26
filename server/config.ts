@@ -58,16 +58,16 @@ export interface Config {
   port: number;
   publicUrl?: string;
   adminPasswordFile?: string;
-  /** Never log or return this value (CLAUDE.md safety rule 7). */
+  /** Never log or return this value (AGENTS.md safety rule 7). */
   secretKey?: string;
-  /** Never log or return these (CLAUDE.md safety rule 7). Resolve with `resolveAcoustidKey`. */
+  /** Never log or return these (AGENTS.md safety rule 7). Resolve with `resolveAcoustidKey`. */
   acoustidKey?: string;
   acoustidKeyFile?: string;
-  /** Never log or return these (CLAUDE.md safety rule 7). Resolve with `resolveAcoustidUserKey`. */
+  /** Never log or return these (AGENTS.md safety rule 7). Resolve with `resolveAcoustidUserKey`. */
   acoustidUserKey?: string;
   acoustidUserKeyFile?: string;
   jellyfinUrl?: string;
-  /** Never log or return (CLAUDE.md safety rule 7). Resolve with `resolveJellyfinKey`. */
+  /** Never log or return (AGENTS.md safety rule 7). Resolve with `resolveJellyfinKey`. */
   jellyfinKey?: string;
   jellyfinKeyFile?: string;
   jellyfinLibrary?: string;

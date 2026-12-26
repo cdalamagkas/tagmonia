@@ -1,7 +1,7 @@
 # Recorded provider responses
 
 Replayed by `tests/helpers/replay_fetch.ts` so the default test run never calls a
-real provider API (CLAUDE.md testing rules). Unrecorded URLs make the test fail.
+real provider API (AGENTS.md testing rules). Unrecorded URLs make the test fail.
 
 Layout: `<host>/<path>[__<query>].json`, e.g. `api.deezer.com/album/629506181.json`.
 Queries longer than 160 characters (Lucene searches) are stored as

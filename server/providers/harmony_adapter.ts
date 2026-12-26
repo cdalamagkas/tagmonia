@@ -1,5 +1,5 @@
 /**
- * The ONLY module that imports from vendor/harmony (CLAUDE.md, ARCHITECTURE.md §4.1).
+ * The ONLY module that imports from vendor/harmony (AGENTS.md, ARCHITECTURE.md §4.1).
  * Never import Harmony's Fresh `server/` code or its global `providers/mod.ts`
  * registry (which pins Harmony's own User-Agent and data dir at import time).
  *
@@ -30,7 +30,7 @@ export interface AppIdentity {
 
 /** Providers backed by an official API. */
 export type ApiProviderId = "musicbrainz" | "deezer" | "itunes" | "discogs" | "spotify" | "tidal";
-/** Page-reading providers, approved as opt-in only (D16; CLAUDE.md safety rule 6). */
+/** Page-reading providers, approved as opt-in only (D16; AGENTS.md safety rule 6). */
 export type OptInProviderId = "bandcamp" | "beatport";
 export type HarmonyProviderId = ApiProviderId | OptInProviderId;
 

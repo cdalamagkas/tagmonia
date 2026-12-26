@@ -1,5 +1,5 @@
 /**
- * Music-root confinement (ARCHITECTURE.md §14.4, CLAUDE.md safety rule 3).
+ * Music-root confinement (ARCHITECTURE.md §14.4, AGENTS.md safety rule 3).
  * Every path from the database or the API goes through here before any
  * filesystem access. Stored paths are relative, with '/' separators.
  */
