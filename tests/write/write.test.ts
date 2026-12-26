@@ -1,6 +1,6 @@
 /**
  * The write procedure and undo (§11.3) on real audio: generated fixtures copied
- * into a temp music root (CLAUDE.md safety rule 1), the production TagIO and
+ * into a temp music root (AGENTS.md safety rule 1), the production TagIO and
  * the real scanner.
  */
 import { assert, assertEquals, assertNotEquals, assertRejects } from "@std/assert";

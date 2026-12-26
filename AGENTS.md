@@ -1,4 +1,4 @@
-# CLAUDE.md — Tagmonia
+# Tagmonia contributor and coding agent instructions
 
 Tagmonia is a self-hosted web app that identifies music files, merges metadata from several providers with per-field provenance, writes Picard-compatible tags, and helps submit missing releases to MusicBrainz.
 

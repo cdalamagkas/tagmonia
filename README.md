@@ -474,7 +474,7 @@ scripts/dk deno run --allow-read --allow-write --allow-env --allow-run=python3 s
 `deno task dev` starts both servers in one container (publish both ports with two `-p` flags if you run it that way).
 
 - Design and decisions: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (the source of truth)
-- Contributor and agent conventions: [CLAUDE.md](CLAUDE.md)
+- Contributor and agent conventions: [AGENTS.md](AGENTS.md)
 
 ### A throwaway Jellyfin for development
 
@@ -519,7 +519,7 @@ Every dependency is pinned (`deno.json`, `deno.lock`, the Harmony submodule comm
 | --------------------------------------- | ------------------------------------------------------------------------------------------------- |
 | Harmony (submodule)                     | Provider lookups, release merging and MusicBrainz seeding (§4.1)                                  |
 | `hono`                                  | HTTP framework (§4)                                                                               |
-| `zod`                                   | Schema validation of all external input: env, HTTP bodies, sidecar output (CLAUDE.md conventions) |
+| `zod`                                   | Schema validation of all external input: env, HTTP bodies, sidecar output (AGENTS.md conventions) |
 | `hash-wasm`                             | Argon2id password hashing, pure WebAssembly (D20)                                                 |
 | `oauth4webapi`                          | OpenID Connect sign-in: discovery, PKCE, state and nonce checks, ID-token validation (D69)        |
 | `@std/path`                             | Glob matching for the scanner's ignore patterns                                                   |

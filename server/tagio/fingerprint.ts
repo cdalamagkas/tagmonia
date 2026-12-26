@@ -1,7 +1,7 @@
 /**
  * Chromaprint fingerprints via `fpcalc` (ARCHITECTURE.md §4, §8 order 4).
  * Lives in server/tagio/ because only this module may read audio bytes
- * (CLAUDE.md). Read-only: fpcalc never modifies the file.
+ * (AGENTS.md). Read-only: fpcalc never modifies the file.
  */
 import { z } from "zod";
 

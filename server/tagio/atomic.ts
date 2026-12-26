@@ -1,5 +1,5 @@
 /**
- * Atomic in-place file modification (ARCHITECTURE.md §11.1, CLAUDE.md safety rule 2).
+ * Atomic in-place file modification (ARCHITECTURE.md §11.1, AGENTS.md safety rule 2).
  *
  * The original is copied to a hidden temp file in the same directory (same
  * filesystem, so rename is atomic), the copy is edited, fsynced, given the

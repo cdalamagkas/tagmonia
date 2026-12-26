@@ -53,7 +53,7 @@
       "dev/",
       "node_modules/",
       "docs/",
-      "CLAUDE.md"
+      "AGENTS.md"
     ],
     "proseWrap": "preserve"
   },

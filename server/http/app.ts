@@ -101,7 +101,7 @@ export function createApp(ctx: AppContext): Hono<AuthEnv> {
   const auth = authRoutes(authDeps);
   app.route("/api/auth", auth.public);
 
-  // Everything below requires a signed-in session (CLAUDE.md safety rule 8).
+  // Everything below requires a signed-in session (AGENTS.md safety rule 8).
   app.use("/api/*", requireSession(sessions));
   app.use("/api/*", requireCsrf());
   app.route("/api/auth", auth.signedIn);

@@ -27,7 +27,7 @@ export async function fixturesPresent(): Promise<boolean> {
   }
 }
 
-/** Tests only ever touch copies in a fresh temp dir (CLAUDE.md safety rule 1). */
+/** Tests only ever touch copies in a fresh temp dir (AGENTS.md safety rule 1). */
 export async function copyFixture(name: string): Promise<{ path: string; dir: string }> {
   const dir = await Deno.makeTempDir({ prefix: "tagmonia-tagio-" });
   const path = join(dir, name);

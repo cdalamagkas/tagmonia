@@ -1,5 +1,5 @@
 /**
- * MusicBrainz WS/2 JSON responses, validated at the boundary (CLAUDE.md code
+ * MusicBrainz WS/2 JSON responses, validated at the boundary (AGENTS.md code
  * conventions). Only fields Tagmonia reads are declared; unknown keys pass
  * through so a new MusicBrainz field never breaks a lookup.
  */

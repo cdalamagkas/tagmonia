@@ -1,6 +1,6 @@
 /**
  * Sessions, login, first-run setup and CSRF (ARCHITECTURE.md §14.1-14.2,
- * CLAUDE.md safety rule 8). Every /api route requires a session except
+ * AGENTS.md safety rule 8). Every /api route requires a session except
  * /api/health and the PUBLIC_API routes below; every state-changing request
  * must pass the Origin check, and, once signed in, carry the session's CSRF token.
  */

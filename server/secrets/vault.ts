@@ -1,5 +1,5 @@
 /**
- * Credentials encrypted at rest (ARCHITECTURE.md §14.3, CLAUDE.md safety rule 7).
+ * Credentials encrypted at rest (ARCHITECTURE.md §14.3, AGENTS.md safety rule 7).
  * AES-256-GCM with a key derived (HKDF-SHA-256) from TAGMONIA_SECRET_KEY, or
  * from a random key file created on first start with mode 0600. Each value is
  * bound to its slot (provider and field) as additional data, so a stored

@@ -32,7 +32,7 @@ function dbAnswers(db: Db): boolean {
   }
 }
 
-/** Unauthenticated by design (CLAUDE.md safety rule 8): reports booleans only, never paths or config. */
+/** Unauthenticated by design (AGENTS.md safety rule 8): reports booleans only, never paths or config. */
 export function healthRoutes(config: Config, db: Db): Hono {
   return new Hono().get("/", async (c) => {
     const checks = {

@@ -1,6 +1,6 @@
 /**
  * Records live MusicBrainz responses into tests/fixtures/snaps/ for the replay
- * helper (CLAUDE.md testing rules: tests never call the live API). Requests go
+ * helper (AGENTS.md testing rules: tests never call the live API). Requests go
  * through Tagmonia's own client, so they use the real User-Agent, the 1 req/s
  * limiter and the Retry-After handling.
  *

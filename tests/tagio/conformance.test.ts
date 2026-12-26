@@ -1,7 +1,7 @@
 /**
  * TagIO conformance suite (ARCHITECTURE.md §11.5). Must pass on all five
  * formats for the production implementation. Do not weaken or skip a case to
- * make a change pass (CLAUDE.md); fix the implementation or record a decision.
+ * make a change pass (AGENTS.md); fix the implementation or record a decision.
  *
  * Run against another implementation with TAGMONIA_TAGIO_IMPL=taglib-wasm.
  */
