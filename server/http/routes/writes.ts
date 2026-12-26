@@ -22,7 +22,7 @@ const READ_ONLY = { error: "Tagmonia is in read-only mode: nothing is written" }
 
 interface BatchRow {
   id: number;
-  kind: "write" | "undo";
+  kind: WriteBatchDto["kind"];
   status: WriteBatchDto["status"];
   proposal_id: number | null;
   undoes_batch_id: number | null;
@@ -90,7 +90,7 @@ export function history(db: Db, candidateId: number, writeLive: boolean): WriteB
     error: b.error,
     files: (files.all(b.id) as unknown as FileBackupRow[]).map(toFile),
     moves: moves.all(b.id) as unknown as WriteBatchDto["moves"],
-    undoable: b.kind === "write" && (b.status === "done" || b.status === "partial") && b.files_written > 0 &&
+    undoable: b.kind !== "undo" && (b.status === "done" || b.status === "partial") && b.files_written > 0 &&
       !writeLive,
   }));
 }
@@ -123,7 +123,10 @@ export function writeRoutes(deps: WriteRouteDeps) {
         Number(c.req.param("id")),
       ) as { id: number; kind: string; status: string; candidate_id: number | null; files_written: number } | undefined;
       if (!b) return c.json({ error: "not found" }, 404);
-      if (b.kind !== "write" || !(b.status === "done" || b.status === "partial") || b.files_written === 0) {
+      if (
+        (b.kind !== "write" && b.kind !== "move") || !(b.status === "done" || b.status === "partial") ||
+        b.files_written === 0
+      ) {
         return c.json({ error: "This batch cannot be undone" }, 409);
       }
       if (b.candidate_id === null) return c.json({ error: "The release no longer exists" }, 409);

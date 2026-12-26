@@ -13,6 +13,7 @@ import { isLive } from "../../web/src/release/useRelease.ts";
 import {
   changesLabel,
   changesToWrite,
+  hasPendingMetadata,
   type ReleaseState,
   releaseStatus,
   sourceLine,
@@ -146,6 +147,7 @@ const say = (s: ReleaseState) => {
 };
 
 Deno.test("running work comes first, and keeps the page polling", () => {
+  assertEquals(say(state({ history: { job: job("move") } }))[1], "Moving files…");
   const writing = state({ history: { job: job("write") } });
   assertEquals(say(writing), ["busy", "Writing to the files…", null, null]);
   assertEquals(say(state({ history: { job: job("undo") } }))[1], "Undoing the last write…");
@@ -594,4 +596,19 @@ Deno.test("appearance: a stored light or dark, else the system's (D84)", async (
     "system",
     "system",
   ]);
+});
+
+Deno.test("Location offers a standalone move without pending metadata, including a written YouTube release", () => {
+  assertEquals(hasPendingMetadata(null), false);
+  assertEquals(
+    hasPendingMetadata(proposal({
+      state: "written",
+      releaseMbid: null,
+      primarySource: "youtube",
+      sourceUrl: "https://youtu.be/abc",
+    })),
+    false,
+  );
+  assertEquals(hasPendingMetadata(proposal({ fields: [] })), false);
+  assertEquals(hasPendingMetadata(proposal()), true);
 });

@@ -71,7 +71,8 @@ import { canonicalUrl, isYouTubeHost, parseYouTubeUrl } from "../../providers/yo
 import type { FolderListDto, ProposalDto, ProposalResponse } from "../../../shared/types.ts";
 import { refreshSummaries, releaseChanges, renameDto } from "../../library/summary.ts";
 import { writeBlocker } from "../../write/checks.ts";
-import { enqueueWrite } from "../../jobs/write.ts";
+import { moveBlocker, previewMove } from "../../write/move.ts";
+import { enqueueMove, enqueueWrite, writeDedupeKey } from "../../jobs/write.ts";
 import { destinationOf, recentDestinations, setDestination } from "../../files/rename.ts";
 import { validateDestination } from "../../../shared/naming.ts";
 import { INBOX, PathEscapeError, Roots } from "../../fs/safe_path.ts";
@@ -245,11 +246,16 @@ const BULK_STATE_REASON: Record<string, string> = {
 function liveJobs(db: Db): LibrarySummary["jobs"] {
   const rows = db.prepare(
     `SELECT kind, count(*) AS n FROM job WHERE state IN ('queued', 'running')
-       AND kind IN ('identify', 'write', 'fingerprint', 'acoustid_submit')
+       AND kind IN ('identify', 'write', 'move', 'fingerprint', 'acoustid_submit')
      GROUP BY kind`,
   ).all() as { kind: string; n: number }[];
   const n = (k: string) => rows.find((r) => r.kind === k)?.n ?? 0;
-  return { identify: n("identify"), write: n("write"), fingerprint: n("fingerprint"), submit: n("acoustid_submit") };
+  return {
+    identify: n("identify"),
+    write: n("write") + n("move"),
+    fingerprint: n("fingerprint"),
+    submit: n("acoustid_submit"),
+  };
 }
 
 /** A release's name for a message: its album, a single's title, or its folder. */
@@ -313,6 +319,7 @@ export interface LibraryRouteDeps {
   covers?: CurrentCovers | null;
   /** An inbox is configured (TAGMONIA_INBOX_DIR, D57). */
   inbox?: boolean;
+  inboxDir?: string | null;
   /** Renaming on write (D57): the template in use and whether library albums are renamed; read per request. */
   naming?: () => { template: string; renameLibrary: boolean };
   /** The library folder, for choosing a destination (D59); without it no folders are listed. */
@@ -872,6 +879,32 @@ export function libraryRoutes(deps: LibraryRouteDeps) {
           return c.json({ error: "no such folder in the library" }, 404);
         }
         throw e;
+      }
+    })
+    // Only the server computes paths. Confirmation carries the revision of the preview the user saw.
+    .post("/releases/:id{[0-9]+}/move/:action{preview|confirm}", async (c) => {
+      const id = Number(c.req.param("id"));
+      const confirm = c.req.param("action") === "confirm";
+      if (confirm && deps.readOnly) return c.json({ error: "Read-only mode prevents moving files." }, 403);
+      if (!deps.musicDir) return c.json({ error: "No library configured" }, 409);
+      const body = z.object({ folder: z.string().max(4000), revision: z.string().length(64).optional() }).strict()
+        .safeParse(await c.req.json().catch(() => null));
+      if (!body.success || (confirm && !body.data.revision)) {
+        return c.json({ error: "Choose a folder and preview the move first." }, 400);
+      }
+      const folder = body.data.folder.normalize("NFC");
+      const why = validateDestination(folder);
+      if (why) return c.json({ error: why }, 400);
+      if (!getRelease(db, id)) return c.json({ error: "not found" }, 404);
+      try {
+        const preview = await previewMove({ ...deps, musicDir: deps.musicDir }, id, folder);
+        if (!confirm) return c.json(preview);
+        const reason = moveBlocker(preview, body.data.revision!);
+        if (reason) return c.json({ error: reason }, 409);
+        if (queue.live(writeDedupeKey(id))) return c.json({ error: "A write, move or undo is already running." }, 409);
+        return c.json(toJobDto(enqueueMove(queue, id, folder, preview.revision)), 202);
+      } catch (e) {
+        return c.json({ error: (e as Error).message }, 409);
       }
     })
     .put("/releases/:id{[0-9]+}/destination", async (c) => {

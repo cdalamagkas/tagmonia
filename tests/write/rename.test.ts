@@ -6,6 +6,7 @@ import { assert, assertEquals } from "@std/assert";
 import { join } from "node:path";
 import { latestProposal, saveProposal, setProposalState, setRenameSkip } from "../../server/db/repo/proposals.ts";
 import { planRenames, setDestination, tagsAfter } from "../../server/files/rename.ts";
+import { moveRelease, previewMove } from "../../server/write/move.ts";
 import { nullLogger } from "../../server/log.ts";
 import { buildFieldProposals } from "../../server/proposal/build.ts";
 import { scanLibrary } from "../../server/scanner/scan.ts";
@@ -309,4 +310,27 @@ Deno.test("a destination that does not exist yet is made on write", async () => 
   assertEquals(w.status, "done");
   for (const p of NEW) assert(await s.exists(`Series/Dark (2017)/${p}`), p);
   assert(!(await s.exists("Old Folder")));
+});
+
+Deno.test("standalone moves work with automatic renaming off and leave shared artwork in place", async () => {
+  await using s = await setup({ renameLibrary: false });
+  await Deno.copyFile(join(AUDIO_DIR, "blank.flac"), join(s.root, "Old Folder/99.flac"));
+  await s.scan();
+  const preview = await previewMove(s.deps, s.candidateId, "Films");
+  assertEquals(preview.moves.map((m) => m.kind), ["audio", "audio", "audio"]);
+  const r = await moveRelease(s.deps, s.candidateId, preview.folder, preview.revision);
+  assertEquals(r.written, 3);
+  // Reusing the old folder for a copy must not collide with the moved release's group key.
+  const copy = join(s.root, "Old Folder/copy.flac");
+  await Deno.copyFile(join(AUDIO_DIR, "tagged.flac"), copy);
+  const scanned = await s.scan();
+  assertEquals([scanned.added, scanned.updated, scanned.unchanged], [1, 0, 4]);
+  await Deno.remove(copy);
+  await s.scan();
+
+  for (const path of ["Old Folder/99.flac", "Old Folder/cover.jpg", "Old Folder/booklet.pdf"]) {
+    assert(await s.exists(path));
+  }
+  await undoBatch(s.deps, r.batchId);
+  for (const path of OLD) assert(await s.exists(path));
 });

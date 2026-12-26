@@ -16,15 +16,17 @@ import type {
   FieldProposalDto,
   LibraryFileDto,
   LockDto,
+  MovePreview,
   ProposalDto,
   ProposalResponse,
   RenameProposalDto,
+  WriteBatchDto,
 } from "../../../shared/types.ts";
 import { api } from "../api.ts";
 import { folderLabel, locationLabel, tagValue } from "../format.ts";
 import { FolderPicker } from "./FolderPicker.tsx";
 import { buildChanges, type ChangeItem, coverProposes, locksOf } from "../release/changes.ts";
-import { isOpen } from "../release/status.ts";
+import { hasPendingMetadata, isOpen } from "../release/status.ts";
 
 const PROVIDERS: Record<string, string> = {
   musicbrainz: "MusicBrainz",
@@ -501,7 +503,7 @@ function Destination(
         )
         : (
           <p>
-            Chosen for this album:{" "}
+            Now in <span class="tm-path">{locationLabel(folder)}</span>. The next write will use{" "}
             <span class="tm-path">
               {destination ? `Library / ${destination.split("/").join(" / ")}` : "the top of the library"}
             </span>{" "}
@@ -611,8 +613,10 @@ function FieldTable({ rows, a }: { rows: ChangeItem[]; a: Actions }) {
  * the renaming or move the next write makes, and the folder chosen for the album (D57, D59).
  */
 export function Location(
-  { releaseId, folder, proposal: p, destination, live, onReload }: {
+  { releaseId, folder, proposal: p, destination, live, readOnly, latest, onReload }: {
     releaseId: number;
+    readOnly: boolean;
+    latest?: WriteBatchDto;
     /** The release's folder now (relative to the library, or "@inbox/…"). */
     folder: string;
     proposal: ProposalDto | null;
@@ -623,21 +627,143 @@ export function Location(
 ) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [picking, setPicking] = useState(false);
+  const [preview, setPreview] = useState<MovePreview | null>(null);
   const open = !!p && isOpen(p);
-  if (!p || !(p.rename || open)) return null;
-  const act = async (fn: () => Promise<unknown>) => {
+  const act = async (fn: () => Promise<unknown>, reload = true) => {
     setBusy(true);
     setError(null);
     try {
       await fn();
-      await onReload();
+      if (reload) await onReload();
     } catch (e) {
       setError((e as Error).message);
     } finally {
       setBusy(false);
     }
   };
-  const off = busy || live || !open;
+  const off = busy || live || readOnly;
+  if (!p || !hasPendingMetadata(p)) {
+    return (
+      <section class="tm-card">
+        <h2>Location</h2>
+        <p>
+          Now in <span class="tm-path">{locationLabel(folder)}</span>
+        </p>
+        {open && p.rename && !preview && !picking && (
+          <RenameLine
+            rename={p.rename}
+            busy={off}
+            onInclude={(include) => act(() => api.renameDecision(p.id, include))}
+          />
+        )}
+        {latest?.kind === "move" && !live && !preview && !picking && (
+          latest.error
+            ? <p role="alert" class="tm-error">{latest.error}</p>
+            : latest.status === "done"
+            ? <p class="tm-muted" role="status">Files moved. You can undo the move in History.</p>
+            : null
+        )}
+        {readOnly ? <p class="tm-muted">Read-only mode prevents moving files.</p> : (
+          <>
+            <p class="tm-muted">
+              Choose a library folder to preview paths using the current tags and naming template. Tags and artwork stay
+              unchanged.
+            </p>
+            {picking
+              ? (
+                <FolderPicker
+                  preview
+                  initial={preview?.folder ?? destination}
+                  busy={off}
+                  onCancel={() => setPicking(false)}
+                  onChoose={(chosen) =>
+                    act(async () => {
+                      setPreview(await api.previewMove(releaseId, chosen));
+                      setPicking(false);
+                    }, false)}
+                />
+              )
+              : (
+                <>
+                  {preview && (
+                    <div class="tm-rename">
+                      <p>
+                        Destination <span class="tm-path">{locationLabel(preview.folder)}</span>
+                      </p>
+                      {preview.conflicts.map((reason) => <p key={reason} role="alert" class="tm-error">{reason}</p>)}
+                      {preview.moves.length
+                        ? (
+                          <div class="tm-table-wrap">
+                            <table class="tm-table">
+                              <thead>
+                                <tr>
+                                  <th>Current path</th>
+                                  <th>New path</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {preview.moves.map((m) => (
+                                  <tr key={m.from}>
+                                    <td class="tm-path">{folderLabel(m.from)}</td>
+                                    <td class="tm-path">{m.to}</td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        )
+                        : !preview.conflicts.length && <p>The files are already in this location.</p>}
+                    </div>
+                  )}
+                  <div class="tm-actions">
+                    {preview && preview.moves.length > 0 && (
+                      <button
+                        class="tm-button"
+                        type="button"
+                        disabled={off || !!preview.conflicts.length}
+                        onClick={() =>
+                          act(async () => {
+                            await api.move(releaseId, preview);
+                            setPreview(null);
+                          })}
+                      >
+                        Move
+                      </button>
+                    )}
+                    <button
+                      class="tm-button tm-secondary"
+                      type="button"
+                      disabled={off}
+                      onClick={() => {
+                        setError(null);
+                        setPicking(true);
+                      }}
+                    >
+                      {preview ? "Change folder…" : "Move the album to a folder…"}
+                    </button>
+                    {preview && (
+                      <button
+                        class="tm-button tm-secondary"
+                        type="button"
+                        disabled={off}
+                        onClick={() => {
+                          setPreview(null);
+                          setError(null);
+                        }}
+                      >
+                        Cancel
+                      </button>
+                    )}
+                  </div>
+                </>
+              )}
+            {error && <p class="tm-error" role="alert">{error}</p>}
+          </>
+        )}
+      </section>
+    );
+  }
   return (
     <section class="tm-card">
       <h2>Location</h2>

@@ -46,6 +46,11 @@ export function isOpen(p: ProposalDto): boolean {
   return p.state === "draft" || p.state === "needs_review" || p.state === "approved";
 }
 
+/** Location combines a move with a pending tag or cover write. A rename alone needs no tag write. */
+export function hasPendingMetadata(p: ProposalDto | null): boolean {
+  return !!p && isOpen(p) && (openChoices(p) > 0 || changesToWrite({ ...p, rename: null }) > 0);
+}
+
 export type ActionId =
   | "write" // write the proposal
   | "build" // build the proposal again from the same source
@@ -89,7 +94,7 @@ function plural(n: number, one: string, many = `${one}s`): string {
 
 /** The latest write that can be undone, if any. */
 export function undoableBatch(h: HistoryResponse) {
-  return h.batches.find((b) => b.kind === "write" && b.undoable) ?? null;
+  return h.batches.find((b) => b.kind !== "undo" && b.undoable) ?? null;
 }
 
 /** Tags from a provider, and the release is not (yet) on MusicBrainz. */
@@ -165,7 +170,11 @@ function statusOf(s: ReleaseState): ReleaseStatus {
     const undoing = history.job.kind === "undo";
     return {
       tone: "busy",
-      sentence: undoing ? "Undoing the last write…" : "Writing to the files…",
+      sentence: history.job.kind === "move"
+        ? "Moving files…"
+        : undoing
+        ? "Undoing the last write…"
+        : "Writing to the files…",
       primary: null,
       secondary: [],
     };
@@ -232,7 +241,7 @@ function statusOf(s: ReleaseState): ReleaseStatus {
 
   if (p && p.state === "written") {
     const batch = undoableBatch(history);
-    const at = batch?.finishedAt ?? p.createdAt;
+    const at = history.batches.find((b) => b.kind === "write" && b.proposalId === p.id)?.finishedAt ?? p.createdAt;
     const secondary = [
       addToMusicBrainz(p, s.submission),
       batch && !pr.readOnly ? { id: "undo" as const, label: "Undo" } : null,
