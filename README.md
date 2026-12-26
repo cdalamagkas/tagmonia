@@ -12,6 +12,10 @@ MusicBrainz does not have yet can be tagged from another source and added to Mus
 > or on a copy of your library first. The roadmap is in
 > [docs/ARCHITECTURE.md §16](docs/ARCHITECTURE.md#16-implementation-roadmap).
 
+**[Privacy and data handling](PRIVACY.md)** · Tagmonia reads audio locally. Scanning can send metadata searches and,
+when configured, audio fingerprints to external services, even in read-only mode. Review the
+[provider controls](PRIVACY.md#what-leaves-the-server) before scanning private recordings.
+
 ## Contents
 
 - [Features](#features)

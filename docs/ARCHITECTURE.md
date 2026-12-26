@@ -180,6 +180,7 @@ Harmony is TypeScript; most modules use web standards and run outside its Fresh 
 tagmonia/
 ├── docs/
 │   └── ARCHITECTURE.md        # this file
+├── PRIVACY.md                 # data handling and provider controls
 ├── AGENTS.md                  # shared instructions for coding agents
 ├── LICENSE                    # GPL-3.0 (D17)
 ├── README.md
@@ -1112,6 +1113,7 @@ Accepted and built 2026-11-25, after Phase 5 part 2, in four PRs (the Changes ta
 | D95 | 2026-12-26 | Use the same corrected evidence when identifying and proposing. Allow users to confirm an automatic MusicBrainz mapping without changing it. An embedded cover requires a mapped file. A write that performs no operation stays in review and reports an error. |
 | D96 | 2026-12-26 | Move a release independently of a metadata proposal (§11.3). Reuse the folder picker, naming rules, file journal and Undo. The move needs no provider access and preserves prior proposals and tag backups. |
 | D97 | 2026-12-26 | Build and check each CI image on a native GitHub runner. Keep the release workflow unchanged. | Emulate ARM64 on AMD64 for CI | Repeated ARM64 health check timeouts under emulation made CI unreliable. Native runners keep the same startup deadline and Trivy checks. |
+| D98 | 2026-12-26 | Keep [PRIVACY.md](../PRIVACY.md) with the code. Link it from the README and Settings → About, using the running release tag or main for development builds. | Keep separate copies of the notice | Users can check the behavior of their installed version. Operators supply deployment-specific details. |
 
 ---
 

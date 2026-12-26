@@ -67,6 +67,12 @@ Run `deno task fmt`, `deno task lint` and `deno task test` before considering an
 9. Do not add a dependency without stating why; pin versions and keep `deno.lock` committed.
 10. Keep Harmony's MIT notice in `THIRD_PARTY_NOTICES.md`.
 
+## Privacy
+
+Review [PRIVACY.md](PRIVACY.md) when changing outbound requests, storage, tracking, logging, authentication,
+retention or deletion, including changes in dependencies. Update the notice in the same PR when behavior changes.
+Explain what data is involved, who receives it, what happens automatically and which controls users have.
+
 ## Git
 
 - Small commits with imperative messages, prefixed by area: `tagio: preserve unknown frames on write`, `identify: add duration scoring`.
