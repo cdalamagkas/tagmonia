@@ -50,9 +50,15 @@ main {
   max-width: 1100px;
   margin: 24px auto;
   padding: 0 16px;
+}
+main,
+[role="tabpanel"],
+.tm-settings-body,
+.tm-settings-body > div {
   display: flex;
   flex-direction: column;
   gap: 16px;
+  min-width: 0;
 }
 main.tm-narrow {
   max-width: 420px;
@@ -174,6 +180,12 @@ a:focus-visible {
 }
 .tm-table-wrap {
   overflow-x: auto;
+}
+.tm-table-wrap + .tm-actions,
+.tm-table + .tm-actions {
+  margin-top: 16px;
+  align-items: center;
+  flex-wrap: wrap;
 }
 .tm-table {
   width: 100%;
@@ -570,9 +582,11 @@ a:focus-visible {
 .tm-tabs {
   display: flex;
   gap: 4px;
-  margin: 0 0 16px;
   border-bottom: 1px solid var(--tm-rule);
   overflow-x: auto;
+}
+.tm-card > .tm-tabs {
+  margin-bottom: 16px;
 }
 .tm-tabs button {
   appearance: none;
@@ -761,7 +775,6 @@ td.tm-change-off .tm-change-new {
   align-items: center;
   justify-content: space-between;
   gap: 8px 16px;
-  margin-top: 12px;
   padding: 12px 16px;
   background: var(--tm-paper);
   border: 1px solid var(--tm-rule);
@@ -1371,17 +1384,6 @@ main.tm-settings {
 }
 .tm-settings-select {
   display: none;
-}
-.tm-settings-body {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  min-width: 0;
-}
-.tm-settings-body > div {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
 }
 .tm-settings-title {
   margin: 0;
