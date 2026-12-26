@@ -105,8 +105,8 @@ export function LibraryPage() {
     if (!saved || !list || !summary) return;
     position.current = null;
     const row = listTop.current?.querySelector(`[data-release-id="${saved.id}"]`);
-    const y = row && saved.top != null ? window.scrollY + row.getBoundingClientRect().top - saved.top : saved.y;
-    window.scrollTo(0, y);
+    const y = row && saved.top != null ? scrollY + row.getBoundingClientRect().top - saved.top : saved.y;
+    scrollTo(0, y);
   }, [list, summary]);
 
   // A selection belongs to the view it was made in, but not to one page of it: ticks on several pages add up.

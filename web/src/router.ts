@@ -34,7 +34,7 @@ export function navigate(path: string): void {
   if (location.pathname === "/" && destination.page === "release") {
     // Keep the position on the library entry so browser Back and the Library link share it.
     const row = document.querySelector(`[data-release-id="${destination.id}"]`);
-    const libraryPosition = { y: window.scrollY, id: destination.id, top: row?.getBoundingClientRect().top };
+    const libraryPosition = { y: scrollY, id: destination.id, top: row?.getBoundingClientRect().top };
     history.replaceState({ ...history.state, libraryPosition }, "");
     state = { fromLibrary: location.pathname + location.search };
   }
