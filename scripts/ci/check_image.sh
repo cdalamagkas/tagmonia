@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Checks a built image before it may be published (D73): it starts and answers /api/health on its platform
-# (under emulation for arm64), reports the expected version when one is given (D74), and Trivy finds no
+# (including emulated ARM64 in the release workflow), reports the expected version when one is given (D74), and Trivy finds no
 # critical vulnerability that has a fix.
 #   scripts/ci/check_image.sh <image> <platform> [version]
 set -euo pipefail
