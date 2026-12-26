@@ -506,6 +506,8 @@ scripts/dk sh -c 'TAGMONIA_TAGIO_IMPL=taglib-wasm deno task test:tagio'
 
 ### Releases
 
+See the [release guide](docs/RELEASING.md) for the release notes template, history collection and publication steps.
+
 A version tag (`v1.2.3`) builds the image for amd64 and arm64, checks it, and publishes it to GHCR as `:1.2.3`, `:1.2`,
 `:1` and `:latest`, with an SBOM and build provenance.
 
