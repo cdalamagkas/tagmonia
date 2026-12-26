@@ -3,7 +3,7 @@
  * folder and below, searched, filtered by status and sorted. The view lives in the URL, so Back from a release
  * returns to it. The list is shown a page at a time (D90).
  */
-import { useCallback, useEffect, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { BulkRequest, BulkResponse, LibrarySummary, ReleaseList, ReleaseSummary } from "../../../shared/types.ts";
 import { api } from "../api.ts";
 import { folderLabel } from "../format.ts";
@@ -78,6 +78,7 @@ export function LibraryPage() {
     refreshSummary();
     // Back and Forward between views of this page.
     const onPop = () => {
+      if (location.pathname !== "/") return;
       const v = parseView(location.search);
       setView(v);
       setSearch(v.q);
@@ -86,12 +87,27 @@ export function LibraryPage() {
     return () => removeEventListener("popstate", onPop);
   }, []);
 
-  // The view goes to the URL (replacing, not adding, history entries) and the list loads for it.
-  useEffect(() => {
+  // Commit the view before a click can open a release.
+  useLayoutEffect(() => {
     const target = `/${viewSearch(view)}`;
     if (location.pathname + location.search !== target) history.replaceState(null, "", target);
+  }, [view]);
+
+  useEffect(() => {
     load(view);
   }, [view]);
+
+  // Native scroll restoration runs before the async list exists. Anchor to the release if it
+  // moved, or keep the old scroll offset if the release no longer matches the filters.
+  const position = useRef(history.state?.libraryPosition);
+  useLayoutEffect(() => {
+    const saved = position.current;
+    if (!saved || !list || !summary) return;
+    position.current = null;
+    const row = listTop.current?.querySelector(`[data-release-id="${saved.id}"]`);
+    const y = row && saved.top != null ? window.scrollY + row.getBoundingClientRect().top - saved.top : saved.y;
+    window.scrollTo(0, y);
+  }, [list, summary]);
 
   // A selection belongs to the view it was made in, but not to one page of it: ticks on several pages add up.
   const filterKey = viewSearch({ ...view, page: 1 });
@@ -579,7 +595,11 @@ export function LibraryPage() {
                   </thead>
                   <tbody>
                     {items.map((r) => (
-                      <tr key={r.id} class={allInView || selected.has(r.id) ? "tm-row-selected" : ""}>
+                      <tr
+                        key={r.id}
+                        data-release-id={r.id}
+                        class={allInView || selected.has(r.id) ? "tm-row-selected" : ""}
+                      >
                         <td class="tm-col-check">
                           <input
                             type="checkbox"
