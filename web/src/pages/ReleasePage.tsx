@@ -13,7 +13,7 @@ import type {
 } from "../../../shared/types.ts";
 import { api } from "../api.ts";
 import { bytes, duration, folderLabel, METHOD_LABELS, RELEASE_FIELDS, tagValue } from "../format.ts";
-import { onLinkClick } from "../router.ts";
+import { libraryHref, onLinkClick } from "../router.ts";
 import { Identification } from "../components/Identification.tsx";
 import { Location, Review } from "../components/Review.tsx";
 import { AcoustIdCell, Fingerprints } from "../components/Fingerprints.tsx";
@@ -298,7 +298,7 @@ function setSearch(key: string, value: string | null) {
   const url = new URL(location.href);
   if (value === null) url.searchParams.delete(key);
   else url.searchParams.set(key, value);
-  history.replaceState(null, "", url.pathname + url.search);
+  history.replaceState(history.state, "", url.pathname + url.search);
 }
 
 export function ReleasePage({ id }: { id: number }) {
@@ -317,7 +317,7 @@ export function ReleasePage({ id }: { id: number }) {
   if (loadError && !data) {
     return (
       <main>
-        <a href="/" onClick={onLinkClick}>← Library</a>
+        <a href={libraryHref()} onClick={onLinkClick}>← Library</a>
         <p class="tm-error">{loadError}</p>
       </main>
     );
@@ -436,7 +436,7 @@ export function ReleasePage({ id }: { id: number }) {
 
   return (
     <main>
-      <a href="/" onClick={onLinkClick}>← Library</a>
+      <a href={libraryHref()} onClick={onLinkClick}>← Library</a>
       <Header
         data={data}
         status={status}

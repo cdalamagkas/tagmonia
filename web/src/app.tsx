@@ -4,7 +4,7 @@ import { api, setUnauthorizedHandler } from "./api.ts";
 import { AuthPage } from "./pages/AuthPage.tsx";
 import { LibraryPage } from "./pages/LibraryPage.tsx";
 import { ReleasePage } from "./pages/ReleasePage.tsx";
-import { navigate, onLinkClick, useRoute } from "./router.ts";
+import { libraryHref, navigate, onLinkClick, useRoute } from "./router.ts";
 import { MbCallbackPage } from "./pages/MbCallbackPage.tsx";
 import { SettingsPage } from "./pages/settings/SettingsLayout.tsx";
 import { ActivityPage } from "./pages/ActivityPage.tsx";
@@ -60,7 +60,7 @@ export function App() {
   return (
     <>
       <header class="tm-header">
-        <a href="/" onClick={onLinkClick} class="tm-home">
+        <a href={libraryHref()} onClick={onLinkClick} class="tm-home">
           <img src="/tagmonia-logo-horizontal-white.svg" alt="Tagmonia" />
         </a>
         {auth?.user && (

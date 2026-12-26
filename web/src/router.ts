@@ -29,7 +29,16 @@ export function parseRoute(pathname: string): Route {
 
 export function navigate(path: string): void {
   if (path === location.pathname + location.search) return;
-  history.pushState(null, "", path);
+  const destination = parseRoute(path.split("?")[0]);
+  let state = null;
+  if (location.pathname === "/" && destination.page === "release") {
+    // Keep the position on the library entry so browser Back and the Library link share it.
+    const row = document.querySelector(`[data-release-id="${destination.id}"]`);
+    const libraryPosition = { y: scrollY, id: destination.id, top: row?.getBoundingClientRect().top };
+    history.replaceState({ ...history.state, libraryPosition }, "");
+    state = { fromLibrary: location.pathname + location.search };
+  }
+  history.pushState(state, "", path);
   dispatchEvent(new PopStateEvent("popstate"));
 }
 
@@ -43,10 +52,17 @@ export function useRoute(): Route {
   return route;
 }
 
+/** Direct release links have no previous library entry. */
+export function libraryHref(): string {
+  return history.state?.fromLibrary ?? "/";
+}
+
 /** Same-origin link handled by the router; modifier clicks keep browser behaviour. */
 export function onLinkClick(e: MouseEvent): void {
   const a = e.currentTarget as HTMLAnchorElement;
   if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
   e.preventDefault();
-  navigate(a.getAttribute("href")!);
+  const href = a.getAttribute("href")!;
+  if (href === history.state?.fromLibrary) history.back();
+  else navigate(href);
 }
