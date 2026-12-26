@@ -40,6 +40,7 @@ export function AboutSection() {
           <Ext href={PROJECT_URL}>Project page</Ext>
           <Ext href={link("/releases")}>Release notes</Ext>
           <Ext href={link("#readme")}>Documentation</Ext>
+          <Ext href={link(`/blob/${version && !dev ? `v${version}` : "main"}/PRIVACY.md`)}>Privacy</Ext>
           <Ext href={link("/issues")}>Report a problem</Ext>
         </p>
       </section>
