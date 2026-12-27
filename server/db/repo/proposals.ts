@@ -5,6 +5,7 @@ import { transaction } from "../db.ts";
 import type { BuildResult, FieldLock, FieldStatus, LockScope } from "../../proposal/build.ts";
 import type { CanonicalField } from "../../tagio/types.ts";
 import type { ProviderMatch } from "../../providers/enrichment.ts";
+import { choiceEdition, choiceRows, rememberChoice, sameChoiceEvidence } from "./remembered_choices.ts";
 
 export type ProposalState = "draft" | "needs_review" | "approved" | "written" | "discarded";
 export type ChosenBy = "auto" | "user";
@@ -86,14 +87,20 @@ export function saveProposal(db: Db, p: NewProposal, now: number): number {
     ) as { id: number };
     const field = db.prepare(
       `INSERT INTO field_proposal (proposal_id, file_id, field, current_value, proposed_value, status, decision, locked,
-                                   origin, conflict)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+                                   origin, conflict, edited_value, resolved_from, remembered_choice_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
     );
     const source = db.prepare(
       `INSERT INTO field_source (field_proposal_id, provider, value, snapshot_id, agrees_with_proposed)
        VALUES (?, ?, ?, ?, ?)`,
     );
+    const edition = choiceEdition(p);
+    const remembered = new Map(
+      choiceRows(db, p.candidateId).filter((r) => r.edition === edition).map((r) => [`${r.file_id}:${r.field}`, r]),
+    );
     for (const f of p.build.fields) {
+      const saved = remembered.get(`${f.fileId}:${f.field}`);
+      const choice = !f.locked && f.conflict && saved && sameChoiceEvidence(saved, f) ? saved : undefined;
       const row = field.get(
         id,
         f.fileId,
@@ -102,10 +109,13 @@ export function saveProposal(db: Db, p: NewProposal, now: number): number {
         JSON.stringify(f.proposed),
         f.status,
         // A locked field keeps the file's value (§10.3 rule 1).
-        f.locked ? "kept_current" : "auto",
+        f.locked ? "kept_current" : choice?.decision ?? "auto",
         f.locked ? 1 : 0,
         f.origin,
         f.conflict ? 1 : 0,
+        choice?.decision === "edited" ? choice.value : null,
+        choice?.source ?? null,
+        choice?.id ?? null,
       ) as { id: number };
       for (const s of f.sources) {
         source.run(row.id, s.provider, JSON.stringify(s.value), s.snapshotId, s.agreesWithProposed ? 1 : 0);
@@ -257,35 +267,61 @@ export function setDecisions(
   source?: string,
 ): void {
   transaction(db, () => {
-    const p = db.prepare(`SELECT state FROM proposal WHERE id = ?`).get(proposalId) as { state: string } | undefined;
+    const p = getProposal(db, proposalId);
     if (!p) throw new ReviewError("proposal not found");
     if (!["draft", "needs_review", "approved"].includes(p.state)) throw new ReviewError(`proposal is ${p.state}`);
-    const rows = db.prepare(
-      `SELECT id, locked, origin FROM field_proposal WHERE proposal_id = ? AND id IN (${
-        fieldIds.map(() => "?").join(",")
-      })`,
-    ).all(proposalId, ...fieldIds) as { id: number; locked: number; origin: string }[];
-    if (rows.length !== new Set(fieldIds).size) throw new ReviewError("unknown field for this proposal");
+    const ids = new Set(fieldIds);
+    const rows = p.fields.filter((f) => ids.has(f.id));
+    if (rows.length !== ids.size) throw new ReviewError("unknown field for this proposal");
     if (rows.some((r) => r.locked)) throw new ReviewError("a locked field keeps its value; unlock it first");
     const update = db.prepare(
-      "UPDATE field_proposal SET decision = ?, edited_value = ?, resolved_from = ? WHERE id = ?",
+      "UPDATE field_proposal SET decision = ?, edited_value = ?, resolved_from = ?, remembered_choice_id = ? WHERE id = ?",
     );
-    const sourceValue = db.prepare("SELECT value FROM field_source WHERE field_proposal_id = ? AND provider = ?");
+    const edition = choiceEdition(p);
     for (const r of rows) {
-      if (source === undefined) {
-        update.run(decision, decision === "edited" ? JSON.stringify(edited) : null, null, r.id);
-        continue;
+      const chosen = source === undefined ? undefined : r.sources.find((s) => s.provider === source);
+      if (source !== undefined && !chosen) throw new ReviewError(`no ${source} value for this field`);
+      const next = chosen ? r.origin === source ? "accepted" : "edited" : decision;
+      const value = chosen ? chosen.value : next === "edited" ? edited : next === "kept_current" ? r.current : r.proposed;
+      let remembered: number | null = null;
+      if (r.conflict) {
+        if (next === "auto") {
+          db.prepare("DELETE FROM remembered_choice WHERE candidate_id = ? AND file_id = ? AND edition = ? AND field = ?")
+            .run(p.candidateId, r.fileId, edition, r.field);
+        } else {
+          remembered = rememberChoice(db, p.candidateId, edition, r, next, value, source ?? null);
+        }
       }
-      const s = sourceValue.get(r.id, source) as { value: string } | undefined;
-      if (!s) throw new ReviewError(`no ${source} value for this field`);
-      if (r.origin === source) update.run("accepted", null, source, r.id);
-      else update.run("edited", s.value, source, r.id);
+      update.run(next, next === "edited" ? JSON.stringify(value) : null, source ?? null, remembered, r.id);
     }
     // Any change after approval needs a fresh look before writing.
     db.prepare("UPDATE proposal SET state = 'needs_review', updated_at = ? WHERE id = ? AND state = 'approved'").run(
       now,
       proposalId,
     );
+  });
+}
+
+/** Forget only the specified candidate's choices. Written rows are history, not editable proposals. */
+export function forgetChoices(db: Db, candidateId: number, choiceIds: number[], now: number): void {
+  transaction(db, () => {
+    const ids = [...new Set(choiceIds)];
+    const rows = choiceRows(db, candidateId).filter((r) => ids.includes(r.id));
+    if (rows.length !== ids.length) throw new ReviewError("choice not found");
+    const reset = db.prepare(
+      `UPDATE field_proposal SET decision = 'auto', edited_value = NULL, resolved_from = NULL
+       WHERE remembered_choice_id = ? AND locked = 0 AND proposal_id IN
+       (SELECT id FROM proposal WHERE candidate_id = ? AND state IN ${OPEN})`,
+    );
+    const approve = db.prepare(
+      `UPDATE proposal SET state = 'needs_review', updated_at = ? WHERE state = 'approved'
+       AND candidate_id = ? AND id IN (SELECT proposal_id FROM field_proposal WHERE remembered_choice_id = ?)`,
+    );
+    for (const row of rows) {
+      approve.run(now, candidateId, row.id);
+      reset.run(row.id, candidateId);
+      db.prepare("DELETE FROM remembered_choice WHERE id = ?").run(row.id);
+    }
   });
 }
 
@@ -312,7 +348,7 @@ function reapplyLocks(db: Db, field: CanonicalField): void {
      WHERE f.field = ? AND p.state IN ${OPEN}`,
   ).all(field) as { id: number; file_id: number; locked: number; candidate_id: number }[];
   const lock = db.prepare(
-    "UPDATE field_proposal SET locked = 1, decision = 'kept_current', edited_value = NULL, resolved_from = NULL WHERE id = ?",
+    "UPDATE field_proposal SET locked = 1, decision = 'kept_current', edited_value = NULL, resolved_from = NULL, remembered_choice_id = NULL WHERE id = ?",
   );
   const unlock = db.prepare("UPDATE field_proposal SET locked = 0, decision = 'auto' WHERE id = ?");
   for (const r of rows) {

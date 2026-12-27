@@ -191,3 +191,94 @@ Deno.test("history lists batches with per-file results; only finished writes are
     assertEquals(res.status, 202);
     assertEquals(((await res.json()) as JobDto).kind, "undo");
   }));
+
+Deno.test("conflict choices survive a new proposal, can be forgotten, and cascade with a deleted release", () =>
+  withApp(async (t, { cookie, csrf }) => {
+    const { candidateId, proposalId } = seed(t, { conflict: true });
+    const first = getProposal(t.db, proposalId)!;
+    const original = first.fields.find((f) => f.field === "date")!;
+    const decide = (pid: number, body: unknown) =>
+      t.request(`/api/proposals/${pid}/decisions`, {
+        method: "POST",
+        cookie,
+        csrf,
+        body: JSON.stringify(body),
+      });
+    const response = async () =>
+      await (await t.request(`/api/library/releases/${candidateId}/proposal`, { cookie })).json();
+    const rebuild = (opts: { year?: string; edition?: string; current?: string | null; locked?: boolean } = {}) =>
+      saveProposal(t.db, {
+        candidateId,
+        releaseMbid: opts.edition ?? first.releaseMbid,
+        chosenBy: "user",
+        basedOnHash: "h1",
+        snapshotIds: [],
+        build: {
+          fields: [{
+            fileId: original.fileId,
+            field: "date",
+            current: opts.current ?? null,
+            proposed: "1978",
+            status: opts.current == null ? "added" : "changed",
+            locked: opts.locked ?? false,
+            origin: "musicbrainz",
+            conflict: true,
+            sources: [
+              { provider: "discogs", value: opts.year ?? "1977", snapshotId: null, agreesWithProposed: false },
+              { provider: "musicbrainz", value: "1978", snapshotId: null, agreesWithProposed: true },
+            ],
+          }],
+          unmappedFiles: [],
+        },
+      }, 2);
+    const date = (pid: number) => getProposal(t.db, pid)!.fields[0];
+    const forget = (choiceIds: number[], withCsrf = true) =>
+      t.request(`/api/library/releases/${candidateId}/forget-choices`, {
+        method: "POST",
+        cookie,
+        ...(withCsrf ? { csrf } : {}),
+        body: JSON.stringify({ choiceIds }),
+      });
+
+    assertEquals((await decide(proposalId, {
+      fieldIds: [original.id],
+      decision: "accepted",
+      source: "discogs",
+    })).status, 204);
+    const remembered = (await response()).rememberedChoices;
+    assertEquals(remembered.length, 1);
+    // Keep the original in history so SQLite cannot reuse its proposal id.
+    t.db.prepare("UPDATE proposal SET state = 'written' WHERE id = ?").run(proposalId);
+    let next = rebuild();
+    assert(next !== proposalId);
+    assertEquals([date(next).decision, date(next).edited, date(next).resolvedFrom], ["edited", "1977", "discogs"]);
+    assertEquals((await response()).proposal.counts.conflicts, 0);
+    assertEquals((await response()).rememberedChoices[0].id, remembered[0].id);
+
+    assertEquals(date(rebuild({ year: "1976" })).decision, "auto", "changed evidence needs a choice");
+    assertEquals(date(rebuild({ edition: "00000000-0000-4000-8000-000000000002" })).decision, "auto");
+    assertEquals(date(rebuild({ locked: true })).decision, "kept_current", "locks still take precedence");
+    next = rebuild();
+    assertEquals(date(next).decision, "edited");
+    assertEquals((await forget([remembered[0].id], false)).status, 403);
+    assertEquals((await forget([remembered[0].id, 999999])).status, 404, "all ids must belong to this release");
+    assertEquals(date(next).decision, "edited", "invalid requests are atomic");
+    assertEquals((await forget([remembered[0].id])).status, 204);
+    assertEquals([date(next).decision, date(next).edited, date(next).resolvedFrom], ["auto", null, null]);
+    assertEquals((await response()).proposal.counts.conflicts, 1);
+    assertEquals(getProposal(t.db, proposalId)!.fields.find((f) => f.field === "date")!.edited, "1977");
+    next = rebuild();
+    assertEquals(date(next).decision, "auto");
+
+    // An explicit edit or keeping a current value is a decision too.
+    assertEquals((await decide(next, { fieldIds: [date(next).id], decision: "edited", edited: "1975" })).status, 204);
+    next = rebuild();
+    assertEquals([date(next).decision, date(next).edited], ["edited", "1975"]);
+    next = rebuild({ current: "1974" });
+    assertEquals((await decide(next, { fieldIds: [date(next).id], decision: "kept_current" })).status, 204);
+    assertEquals(date(rebuild({ current: "1974" })).decision, "kept_current");
+    assertEquals(date(rebuild({ current: "1973" })).decision, "auto", "do not keep a different current value silently");
+    assertEquals((await response()).rememberedChoices.length, 1);
+    t.db.prepare("DELETE FROM candidate WHERE id = ?").run(candidateId);
+    assertEquals((t.db.prepare("SELECT COUNT(*) AS n FROM remembered_choice").get() as { n: number }).n, 0);
+  }));
