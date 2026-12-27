@@ -282,11 +282,19 @@ export function setDecisions(
       const chosen = source === undefined ? undefined : r.sources.find((s) => s.provider === source);
       if (source !== undefined && !chosen) throw new ReviewError(`no ${source} value for this field`);
       const next = chosen ? r.origin === source ? "accepted" : "edited" : decision;
-      const value = chosen ? chosen.value : next === "edited" ? edited : next === "kept_current" ? r.current : r.proposed;
+      const value = chosen
+        ? chosen.value
+        : next === "edited"
+        ? edited
+        : next === "kept_current"
+        ? r.current
+        : r.proposed;
       let remembered: number | null = null;
       if (r.conflict) {
         if (next === "auto") {
-          db.prepare("DELETE FROM remembered_choice WHERE candidate_id = ? AND file_id = ? AND edition = ? AND field = ?")
+          db.prepare(
+            "DELETE FROM remembered_choice WHERE candidate_id = ? AND file_id = ? AND edition = ? AND field = ?",
+          )
             .run(p.candidateId, r.fileId, edition, r.field);
         } else {
           remembered = rememberChoice(db, p.candidateId, edition, r, next, value, source ?? null);

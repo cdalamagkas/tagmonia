@@ -19,8 +19,8 @@ import type {
   MovePreview,
   ProposalDto,
   ProposalResponse,
-  RenameProposalDto,
   RememberedChoiceDto,
+  RenameProposalDto,
   WriteBatchDto,
 } from "../../../shared/types.ts";
 import { api } from "../api.ts";
@@ -815,8 +815,8 @@ function RememberedChoices(
     <div class="tm-change-section">
       <h3>Remembered choices</h3>
       <p class="tm-muted tm-small-note">
-        These decisions apply only when the same release and sources disagree in the same way.
-        Forgetting a choice does not change tags already written.
+        These decisions apply only when the same release and sources disagree in the same way. Forgetting a choice does
+        not change tags already written.
       </p>
       <ul class="tm-choice-list">
         {[...groups.values()].map((group) => {
@@ -825,14 +825,21 @@ function RememberedChoices(
           const edition = parts.filter(Boolean).join(" · ");
           const editionLabel = parts.length === 2
             ? `MusicBrainz ${parts[1]?.slice(0, 8)}…`
-            : parts[0] ? new URL(parts[0]).hostname : "manual";
+            : parts[0]
+            ? new URL(parts[0]).hostname
+            : "manual";
           return (
             <li key={c.id}>
               <span class="tm-muted">
-                {c.field}{!RELEASE_FIELDS.includes(c.field) && ` · ${trackName(c.fileId)}`}
-                {edition && <span title={edition}> · {editionLabel}</span>}:
+                {c.field}
+                {!RELEASE_FIELDS.includes(c.field) && ` · ${trackName(c.fileId)}`}
+                {edition && <span title={edition}>· {editionLabel}</span>}:
               </span>{" "}
-              {c.decision === "kept_current" ? "Keep current: " : c.source ? `${PROVIDERS[c.source] ?? c.source}: ` : ""}
+              {c.decision === "kept_current"
+                ? "Keep current: "
+                : c.source
+                ? `${PROVIDERS[c.source] ?? c.source}: `
+                : ""}
               {shown(c.value)}{" "}
               <button
                 type="button"

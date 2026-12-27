@@ -240,11 +240,14 @@ Deno.test("conflict choices survive a new proposal, can be forgotten, and cascad
         body: JSON.stringify({ choiceIds }),
       });
 
-    assertEquals((await decide(proposalId, {
-      fieldIds: [original.id],
-      decision: "accepted",
-      source: "discogs",
-    })).status, 204);
+    assertEquals(
+      (await decide(proposalId, {
+        fieldIds: [original.id],
+        decision: "accepted",
+        source: "discogs",
+      })).status,
+      204,
+    );
     const remembered = (await response()).rememberedChoices;
     assertEquals(remembered.length, 1);
     // Keep the original in history so SQLite cannot reuse its proposal id.

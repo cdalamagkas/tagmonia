@@ -13,10 +13,12 @@ export function choiceEdition(p: Edition): string {
 type Evidence = { origin: string; proposed: unknown; sources: { provider: string; value: unknown }[] };
 
 function stable(value: unknown): string {
-  return JSON.stringify(value ?? null, (_key, v: unknown) =>
-    v && typeof v === "object" && !Array.isArray(v)
-      ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => a.localeCompare(b)))
-      : v
+  return JSON.stringify(
+    value ?? null,
+    (_key, v: unknown) =>
+      v && typeof v === "object" && !Array.isArray(v)
+        ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => a.localeCompare(b)))
+        : v,
   );
 }
 
@@ -37,8 +39,9 @@ export interface ChoiceRow {
 }
 
 export function choiceRows(db: Db, candidateId: number): ChoiceRow[] {
-  return db.prepare("SELECT * FROM remembered_choice WHERE candidate_id = ? ORDER BY id").all(candidateId) as
-    unknown as ChoiceRow[];
+  return db.prepare("SELECT * FROM remembered_choice WHERE candidate_id = ? ORDER BY id").all(
+    candidateId,
+  ) as unknown as ChoiceRow[];
 }
 
 export function rememberedChoicesFor(db: Db, candidateId: number): RememberedChoiceDto[] {
@@ -68,7 +71,8 @@ export function rememberChoice(
      ON CONFLICT (candidate_id, file_id, edition, field) DO UPDATE SET
        evidence = excluded.evidence, decision = excluded.decision, value = excluded.value, source = excluded.source
      RETURNING id`,
-  ).get(candidateId, f.fileId, edition, f.field, choiceEvidence(f), decision, stable(value), source) as { id: number }).id;
+  ).get(candidateId, f.fileId, edition, f.field, choiceEvidence(f), decision, stable(value), source) as { id: number })
+    .id;
 }
 
 export function sameChoiceEvidence(row: ChoiceRow, f: Evidence & { current: unknown }): boolean {
