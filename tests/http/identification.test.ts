@@ -147,6 +147,7 @@ Deno.test("proposal API: none at first, a user pick queues a job, invalid ids an
       evidence: null,
       destination: null,
       proposeError: null,
+      rememberedChoices: [],
     });
     const post = (body: unknown) =>
       t.request(`/api/library/releases/${id}/proposal`, { method: "POST", cookie, csrf, body: JSON.stringify(body) });

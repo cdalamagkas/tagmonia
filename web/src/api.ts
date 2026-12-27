@@ -156,6 +156,8 @@ export const api = {
     request<SubmissionDto>("POST", `/api/submissions/${id}/artists`, { name, artist }),
   decide: (proposalId: number, body: DecisionRequest) =>
     request<void>("POST", `/api/proposals/${proposalId}/decisions`, body),
+  forgetChoices: (releaseId: number, choiceIds: number[]) =>
+    request<void>("POST", `/api/library/releases/${releaseId}/forget-choices`, { choiceIds }),
   discard: (proposalId: number) => request<void>("POST", `/api/proposals/${proposalId}/discard`),
   /** The release's current cover image (D50); `v` changes the URL after a write. */
   coverUrl: (releaseId: number, size: "thumb" | "large", v = 0) =>

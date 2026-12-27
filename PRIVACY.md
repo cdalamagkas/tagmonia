@@ -1,6 +1,6 @@
 # Privacy and data handling
 
-Last reviewed 26 December 2026 · [Tagmonia](README.md) · [Settings and provider controls](README.md#providers-and-credentials)
+Last reviewed 27 December 2026 · [Tagmonia](README.md) · [Settings and provider controls](README.md#providers-and-credentials)
 
 Tagmonia reads music files and computes audio fingerprints on the server that runs your instance. **It does not upload audio files to identify them.** It does send searches, identifiers and, when configured, fingerprints to outside services. Those requests can reveal what is in your collection.
 
@@ -54,6 +54,11 @@ Cancelling a local submission or deleting Tagmonia data cannot recall a request 
 | `/config/snaps/`, `covers/`, `thumbs/` and `backups/` | Provider responses, artwork, thumbnails and picture backups. Cached data can remain after it becomes too old to reuse. There is no general automatic purge of all cached data or undo backups.                                                                                                           |
 | Activity                                              | At startup and daily, Tagmonia removes completed and cancelled jobs older than 30 days and failed jobs older than 90 days. It keeps the newest job for each combination of job type and deduplication key, which can preserve per-release results longer.                                                |
 | Application and proxy logs                            | Sign-in events can include usernames and failed attempts can include an IP address. Errors and debug output can include paths or lookup details. Tagmonia redacts common secret fields. Log access and retention depend on the host and proxy.                                                           |
+
+Remembered conflict choices store the chosen metadata, its provider evidence and local release/file identifiers in SQLite.
+They are shared by users of the instance, remain across re-identification, and create no new outbound requests.
+Use **Forget** in the release's Changes tab to remove a remembered choice; deleting the indexed release or file removes its choices.
+Forgetting does not change tags already written, old proposal history or backups.
 
 ## Sign-in and browser storage
 

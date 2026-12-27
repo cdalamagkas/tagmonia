@@ -678,6 +678,17 @@ export interface ProviderMatchDto {
   reason: string | null;
 }
 
+/** A locally remembered conflict decision, scoped to one edition and file. */
+export interface RememberedChoiceDto {
+  id: number;
+  fileId: number;
+  edition: string;
+  field: keyof CanonicalTags;
+  decision: Exclude<FieldDecision, "auto">;
+  value: unknown;
+  source: string | null;
+}
+
 /** GET …/proposal: the latest proposal (or null) and the live propose job, if any. */
 export interface ProposalResponse {
   proposal: ProposalDto | null;
@@ -686,6 +697,7 @@ export interface ProposalResponse {
   readOnly: boolean;
   /** Locks that apply to this release: global, this release's, and its files'. */
   locks: LockDto[];
+  rememberedChoices: RememberedChoiceDto[];
   /** The release's YouTube link, if the user gave one (§9.5, D55). */
   evidence: EvidenceLinkDto | null;
   /**

@@ -131,6 +131,7 @@ function state(
       job: null,
       readOnly: false,
       locks: [],
+      rememberedChoices: [],
       evidence: null,
       proposeError: null,
       destination: null,

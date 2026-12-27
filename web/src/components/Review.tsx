@@ -19,11 +19,12 @@ import type {
   MovePreview,
   ProposalDto,
   ProposalResponse,
+  RememberedChoiceDto,
   RenameProposalDto,
   WriteBatchDto,
 } from "../../../shared/types.ts";
 import { api } from "../api.ts";
-import { folderLabel, locationLabel, tagValue } from "../format.ts";
+import { folderLabel, locationLabel, RELEASE_FIELDS, tagValue } from "../format.ts";
 import { FolderPicker } from "./FolderPicker.tsx";
 import { buildChanges, type ChangeItem, coverProposes, locksOf } from "../release/changes.ts";
 import { hasPendingMetadata, isOpen } from "../release/status.ts";
@@ -788,6 +789,74 @@ export function Location(
   );
 }
 
+/** Saved choices can be forgotten even after a write or when the disagreement is no longer present. */
+function RememberedChoices(
+  { choices, trackName, busy, onForget }: {
+    choices: RememberedChoiceDto[];
+    trackName: (id: number) => string;
+    busy: boolean;
+    onForget: (ids: number[]) => void;
+  },
+) {
+  if (!choices.length) return null;
+  const groups = new Map<string, RememberedChoiceDto[]>();
+  for (const c of choices) {
+    const key = JSON.stringify([
+      c.edition,
+      c.field,
+      RELEASE_FIELDS.includes(c.field) ? null : c.fileId,
+      c.decision,
+      c.source,
+      c.value,
+    ]);
+    groups.set(key, [...(groups.get(key) ?? []), c]);
+  }
+  return (
+    <div class="tm-change-section">
+      <h3>Remembered choices</h3>
+      <p class="tm-muted tm-small-note">
+        These decisions apply only when the same release and sources disagree in the same way. Forgetting a choice does
+        not change tags already written.
+      </p>
+      <ul class="tm-choice-list">
+        {[...groups.values()].map((group) => {
+          const c = group[0];
+          const parts = JSON.parse(c.edition) as (string | null)[];
+          const edition = parts.filter(Boolean).join(" · ");
+          const editionLabel = parts.length === 2
+            ? `MusicBrainz ${parts[1]?.slice(0, 8)}…`
+            : parts[0]
+            ? new URL(parts[0]).hostname
+            : "manual";
+          return (
+            <li key={c.id}>
+              <span class="tm-muted">
+                {c.field}
+                {!RELEASE_FIELDS.includes(c.field) && ` · ${trackName(c.fileId)}`}
+                {edition && <span title={edition}>· {editionLabel}</span>}:
+              </span>{" "}
+              {c.decision === "kept_current"
+                ? "Keep current: "
+                : c.source
+                ? `${PROVIDERS[c.source] ?? c.source}: `
+                : ""}
+              {shown(c.value)}{" "}
+              <button
+                type="button"
+                class="tm-button tm-secondary tm-small"
+                disabled={busy}
+                onClick={() => onForget(group.map((r) => r.id))}
+              >
+                Forget
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
 export function Review(
   { releaseId, data, files, live, currentCover, filesVersion, onReload }: {
     releaseId: number;
@@ -820,6 +889,16 @@ export function Review(
     }
   };
 
+  const titles = new Map(files.map((f) => [f.id, f.tags.title ?? f.path.split("/").pop() ?? f.path]));
+  const trackName = (id: number) => titles.get(id) ?? `file ${id}`;
+  const remembered = (
+    <RememberedChoices
+      choices={data.rememberedChoices}
+      trackName={trackName}
+      busy={busy || live}
+      onForget={(ids) => act(() => api.forgetChoices(releaseId, ids))}
+    />
+  );
   const p = data.proposal;
   if (!p) {
     return (
@@ -827,14 +906,14 @@ export function Review(
         <p class="tm-muted">
           {data.job ? "Preparing the changes…" : "No changes proposed yet: choose a release in the Match tab."}
         </p>
+        {error && <p class="tm-error" role="alert">{error}</p>}
+        {remembered}
       </section>
     );
   }
 
   const open = isOpen(p);
   const m = buildChanges(p, files.map((f) => f.id));
-  const titles = new Map(files.map((f) => [f.id, f.tags.title ?? f.path.split("/").pop() ?? f.path]));
-  const trackName = (id: number) => titles.get(id) ?? `file ${id}`;
   const multiDisc = new Set(files.map((f) => f.tags.discnumber ?? 1)).size > 1;
   const a: Actions = {
     releaseId,
@@ -908,6 +987,8 @@ export function Review(
             ))}
           </div>
         )}
+
+        {remembered}
 
         {showCover && (
           <div class="tm-change-section">

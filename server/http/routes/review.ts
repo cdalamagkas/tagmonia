@@ -7,6 +7,7 @@ import type { Db } from "../../db/db.ts";
 import {
   addLock,
   discardProposal,
+  forgetChoices,
   getProposal,
   removeLock,
   ReviewError,
@@ -102,6 +103,19 @@ export function reviewRoutes(deps: { db: Db; coverDir: string; now?: () => numbe
         setDecisions(db, Number(c.req.param("id")), fieldIds, decision, edited, now(), source);
       } catch (e) {
         if (e instanceof ReviewError) return c.json({ error: e.message }, e.message.includes("not found") ? 404 : 409);
+        throw e;
+      }
+      return c.body(null, 204);
+    })
+    .post("/library/releases/:id{[0-9]+}/forget-choices", async (c) => {
+      const body = z.object({ choiceIds: z.array(z.number().int().positive()).min(1).max(5000) }).strict().safeParse(
+        await c.req.json().catch(() => null),
+      );
+      if (!body.success) return c.json({ error: "invalid choices" }, 400);
+      try {
+        forgetChoices(db, Number(c.req.param("id")), body.data.choiceIds, now());
+      } catch (e) {
+        if (e instanceof ReviewError) return c.json({ error: e.message }, 404);
         throw e;
       }
       return c.body(null, 204);

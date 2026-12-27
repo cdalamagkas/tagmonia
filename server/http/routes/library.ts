@@ -43,6 +43,7 @@ import {
   providerMatches,
   setProposalState,
 } from "../../db/repo/proposals.ts";
+import { rememberedChoicesFor } from "../../db/repo/remembered_choices.ts";
 import { coverWrites, getCover } from "../../db/repo/covers.ts";
 import { type CurrentCovers, THUMB_SIZES, type ThumbSize } from "../../covers/current.ts";
 import type { CachedImage } from "../../covers/fetch.ts";
@@ -787,6 +788,7 @@ export function libraryRoutes(deps: LibraryRouteDeps) {
         job: job ? toJobDto(job) : null,
         readOnly: deps.readOnly,
         locks: locksFor(db, id),
+        rememberedChoices: rememberedChoicesFor(db, id),
         evidence: evidenceOf(id),
         destination: destinationOf(db, id),
         proposeError: failedAfter(queue.lastWithKey(proposeDedupeKey(id)), p?.createdAt ?? null),
