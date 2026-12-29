@@ -8,6 +8,12 @@ import { isUnresolved, type StoredProposal } from "../db/repo/proposals.ts";
 import type { JobQueue } from "../jobs/queue.ts";
 import { writeDedupeKey } from "../jobs/write.ts";
 
+/** Imports use the destination's queue key and also reserve their Inbox source. */
+export function writeBusy(db: Db, queue: JobQueue, id: number): boolean {
+  return !!queue.live(writeDedupeKey(id)) || !!db.prepare(`SELECT 1 FROM job WHERE state IN ('queued','running')
+ AND kind='move' AND json_extract(payload,'$.selection.sourceId')=?`).get(id);
+}
+
 export function writeBlocker(db: Db, queue: JobQueue, p: StoredProposal): string | null {
   if (p.state === "written" || p.state === "discarded") return `This proposal is already ${p.state}`;
   const cand = db.prepare("SELECT content_hash FROM candidate WHERE id = ?").get(p.candidateId) as
@@ -24,6 +30,6 @@ export function writeBlocker(db: Db, queue: JobQueue, p: StoredProposal): string
   // A field whose sources disagree waits for the user's choice (D48).
   const open = p.fields.filter(isUnresolved).length;
   if (open > 0) return `${open} field${open === 1 ? "" : "s"} with conflicting sources need a decision`;
-  if (queue.live(writeDedupeKey(p.candidateId))) return "A write or undo is already running for this release";
+  if (writeBusy(db, queue, p.candidateId)) return "A write or undo is already running for this release";
   return null;
 }

@@ -4,7 +4,7 @@ import type { HistoryResponse, WriteBatchDto } from "../../../shared/types.ts";
 import { type BackupRecord, coverChange, fieldChanges } from "../../write/history.ts";
 import type { Db } from "../../db/db.ts";
 import { getProposal, setProposalState } from "../../db/repo/proposals.ts";
-import { writeBlocker } from "../../write/checks.ts";
+import { writeBlocker, writeBusy } from "../../write/checks.ts";
 import type { JobQueue } from "../../jobs/queue.ts";
 import { isIgnored } from "../../db/repo/library.ts";
 import { enqueueUndo, enqueueWrite, writeDedupeKey } from "../../jobs/write.ts";
@@ -130,7 +130,7 @@ export function writeRoutes(deps: WriteRouteDeps) {
         return c.json({ error: "This batch cannot be undone" }, 409);
       }
       if (b.candidate_id === null) return c.json({ error: "The release no longer exists" }, 409);
-      if (queue.live(writeDedupeKey(b.candidate_id))) {
+      if (writeBusy(db, queue, b.candidate_id)) {
         return c.json({ error: "A write or undo is already running for this release" }, 409);
       }
       return c.json(toJobDto(enqueueUndo(queue, b.candidate_id, b.id)), 202);

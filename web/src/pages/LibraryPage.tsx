@@ -13,9 +13,11 @@ import { onLinkClick } from "../router.ts";
 import { StatusBadge } from "../components/Identification.tsx";
 import { CoverImage } from "../components/CoverImage.tsx";
 import { ChangesBadge } from "../components/ChangesBadge.tsx";
+import { InboxImport } from "../components/InboxImport.tsx";
 import { FolderTree } from "../components/FolderTree.tsx";
 import {
   crumbs,
+  importSource,
   type LibraryView,
   PAGE_SIZES,
   pageCount,
@@ -45,6 +47,7 @@ export function LibraryPage() {
   /** Bulk actions (D75): the ticked releases, or everything the view shows. */
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [allInView, setAllInView] = useState(false);
+  const [importing, setImporting] = useState<number | null>(null);
   const [confirmSubmit, setConfirmSubmit] = useState(false);
   const [confirmWrite, setConfirmWrite] = useState(false);
   const [bulkResult, setBulkResult] = useState<{ action: BulkRequest["action"]; res: BulkResponse } | null>(null);
@@ -113,6 +116,7 @@ export function LibraryPage() {
   const filterKey = viewSearch({ ...view, page: 1 });
   useEffect(() => {
     setSelected(new Set());
+    setImporting(null);
     setAllInView(false);
     setConfirmWrite(false);
     setConfirmSubmit(false);
@@ -211,6 +215,7 @@ export function LibraryPage() {
   const range = pageRange(view.page, view.size, total);
   const pager = (bottom: boolean) => <Pager page={view.page} pages={pages} onPage={(p) => goToPage(p, bottom)} />;
   const chosen = allInView ? total : selected.size;
+  const sourceId = importSource(view, selected, allInView);
   const ignored = view.status === "ignored";
   const organize = async (action: "merge" | "ignore" | "restore") => {
     if (
@@ -430,6 +435,29 @@ export function LibraryPage() {
               )}
               {!ignored && (
                 <>
+                  {sourceId !== null && (
+                    <button
+                      type="button"
+                      class="tm-button tm-secondary tm-small"
+                      disabled={bulkBusy || !summary || summary.readOnly}
+                      title={summary?.readOnly ? "Read-only mode prevents importing files" : undefined}
+                      aria-haspopup="dialog"
+                      onClick={() => {
+                        setConfirmSubmit(false);
+                        setConfirmWrite(false);
+                        setImporting(sourceId);
+                      }}
+                    >
+                      Import to release
+                    </button>
+                  )}
+                  {importing !== null && importing === sourceId && (
+                    <InboxImport
+                      key={importing}
+                      sourceId={importing}
+                      onClose={() => setImporting(null)}
+                    />
+                  )}
                   {!allInView && chosen > 1 && (
                     <button
                       type="button"

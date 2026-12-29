@@ -125,3 +125,9 @@ export function pageRange(page: number, size: number, total: number): { from: nu
   if (total <= 0 || from > total) return null;
   return { from, to: Math.min(page * size, total) };
 }
+
+/** The checked release can be on another page of the same Inbox view. */
+export function importSource(view: LibraryView, selected: ReadonlySet<number>, allInView: boolean): number | null {
+  if (view.root !== "inbox" || view.status === "ignored" || allInView || selected.size !== 1) return null;
+  return [...selected][0];
+}

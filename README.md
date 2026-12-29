@@ -187,6 +187,10 @@ docker compose logs -f tagmonia
 To use an inbox, mount a folder outside your library at `/inbox` and set `TAGMONIA_INBOX_DIR=/inbox`. Albums copied
 there appear by themselves; when you write one, it moves into the library under the naming template's name.
 
+For a partial download, go to **Library → Inbox**, check one release and click **Import to release**. Search for the existing
+album, select the tracks and choose **Preview import**. Check the paths and skipped tracks before confirming.
+The import keeps names and tags, leaves artwork files in the Inbox and can be undone from the Library release’s **History**.
+
 ### Behind a reverse proxy
 
 Tagmonia is plain HTTP on port 8080 and needs no special proxy settings. Set `TAGMONIA_PUBLIC_URL` to the address you

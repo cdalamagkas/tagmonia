@@ -1322,6 +1322,21 @@ main.tm-wide {
   border-radius: var(--tm-radius);
   background: var(--tm-mist);
 }
+dialog.tm-import {
+  width: min(40rem, 94vw);
+  max-height: 85dvh;
+  color: var(--tm-ink);
+  overflow-wrap: anywhere;
+}
+.tm-import::backdrop {
+  background: rgb(0 0 0 / 45%);
+}
+.tm-import > .tm-button {
+  margin: 12px 8px 0 0;
+}
+.tm-import input[type="search"] {
+  width: 100%;
+}
 .tm-bulk-confirm {
   flex-basis: 100%;
 }
