@@ -4,6 +4,7 @@
  * write verified, all or nothing per album; they are journaled in `file_move`, and undo moves files back
  * before it restores their tags (§11.3).
  */
+import { type ImportGrouping, transferMembership } from "./import.ts";
 import { basename, dirname, extname, join } from "node:path";
 import { renderPath, renderUnder } from "../../shared/naming.ts";
 import { type Db, transaction } from "../db/db.ts";
@@ -312,6 +313,7 @@ export async function executeRenames(
   batchId: number,
   todo: MoveRow[],
   candidateId: number,
+  transfer?: { targetId: number; grouping: ImportGrouping; undo: boolean },
 ): Promise<number> {
   if (!todo.length) return 0;
   const ins = db.prepare(
@@ -333,7 +335,18 @@ export async function executeRenames(
           throw new RenameError("The indexed file changed during the move.");
         }
       }
-      setCandidateFolder(db, candidateId);
+      if (transfer) {
+        const { targetId, grouping, undo } = transfer;
+        if (!undo) {
+          db.prepare("INSERT INTO inbox_import(batch_id,inbox_merge_key,library_merge_key) VALUES (?,?,?)").run(
+            batchId,
+            grouping.inbox_merge_key,
+            grouping.library_merge_key,
+          );
+        }
+        transferMembership(db, targetId, done, grouping, undo);
+      }
+      setCandidateFolder(db, transfer?.targetId ?? candidateId);
     });
   } catch (e) {
     for (const r of done.reverse()) {
@@ -363,7 +376,23 @@ export async function reverseMove(db: Db, roots: Roots, batchId: number, undoId:
     throw new RenameError("The release has moved again. Undo the newer move first.");
   }
   const todo = await preflight(roots, rows, "undo");
-  const count = await executeRenames(db, roots, undoId, todo, candidateId);
+  const grouping = db.prepare("SELECT inbox_merge_key,library_merge_key FROM inbox_import WHERE batch_id=?").get(
+    batchId,
+  ) as ImportGrouping | undefined;
+  if (
+    grouping &&
+    db.prepare(
+      "SELECT 1 FROM inbox_import i JOIN write_batch b ON b.id=i.batch_id WHERE b.candidate_id=? AND b.id>? AND b.status='done'",
+    ).get(candidateId, batchId)
+  ) throw new RenameError("Undo the newer import first.");
+  const count = await executeRenames(
+    db,
+    roots,
+    undoId,
+    todo,
+    candidateId,
+    grouping ? { targetId: candidateId, grouping, undo: true } : undefined,
+  );
   db.prepare("UPDATE file_move SET status='undone' WHERE write_batch_id=?").run(batchId);
   return count;
 }

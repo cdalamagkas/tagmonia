@@ -767,7 +767,13 @@ export interface WriteFileResultDto {
 }
 
 /** Server-generated paths for an explicit, tag-preserving move. */
+export interface InboxSelection {
+  sourceId: number;
+  fileIds: number[];
+}
 export interface MovePreview {
+  selection?: InboxSelection;
+  skipped?: string[];
   folder: string;
   moves: { kind: "audio" | "companion"; from: string; to: string }[];
   conflicts: string[];

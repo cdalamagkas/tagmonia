@@ -4,6 +4,7 @@ import {
   ancestors,
   crumbs,
   DEFAULT_VIEW,
+  importSource,
   pageCount,
   pageRange,
   parseView,
@@ -68,4 +69,15 @@ Deno.test("hide several statuses and keep them when paging", () => {
   const view = parseView("?hide=nomatch,complete,unknown&page=2");
   assertEquals(view.hide, ["nomatch", "complete"]);
   assertEquals(parseView(viewSearch(view)), view);
+});
+
+Deno.test("Import to release requires one explicitly checked, active Inbox release", () => {
+  const view = { ...DEFAULT_VIEW, root: "inbox" as const, page: 2 };
+  const one = new Set([42]);
+  assertEquals(importSource(view, one, false), 42);
+  assertEquals(importSource(DEFAULT_VIEW, one, false), null);
+  assertEquals(importSource({ ...view, status: "ignored" }, one, false), null);
+  assertEquals(importSource(view, one, true), null);
+  assertEquals(importSource(view, new Set(), false), null);
+  assertEquals(importSource(view, new Set([42, 43]), false), null);
 });

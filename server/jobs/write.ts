@@ -3,6 +3,7 @@
  * time (shared dedupe key), and never retried: a retry would find its own
  * changes on disk and report every file as changed since review.
  */
+import type { InboxSelection } from "../../shared/types.ts";
 import { z } from "zod";
 import { moveRelease } from "../write/move.ts";
 import type { Logger } from "../log.ts";
@@ -10,6 +11,10 @@ import { ReadOnlyError, undoBatch, type WriteDeps, writeProposal } from "../writ
 import type { BatchResult } from "../write/apply.ts";
 import { type Job, type JobQueue, PermanentJobError } from "./queue.ts";
 
+export const inboxSelection = z.object({
+  sourceId: z.number().int().positive(),
+  fileIds: z.array(z.number().int().positive()).min(1).max(2000),
+}).strict();
 export const WRITE_JOB = "write";
 export const MOVE_JOB = "move";
 export const UNDO_JOB = "undo";
@@ -43,12 +48,13 @@ export function registerWriteJobs(queue: JobQueue, deps: WriteJobDeps): void {
     }
   }, { first: true });
   queue.register(MOVE_JOB, async ({ job, signal }) => {
-    const { candidateId, folder, revision } = z.object({
+    const { candidateId, folder, revision, selection } = z.object({
+      selection: inboxSelection.optional(),
       candidateId: z.number().int().positive(),
       folder: z.string().max(4000),
       revision: z.string().length(64),
     }).parse(job.payload);
-    const result = await moveRelease(deps, candidateId, folder, revision, signal);
+    const result = await moveRelease(deps, candidateId, folder, revision, signal, selection);
     deps.afterBatch?.(result);
     return result;
   }, { first: true });
@@ -69,8 +75,14 @@ export function enqueueWrite(queue: JobQueue, candidateId: number, proposalId: n
   return queue.enqueue(WRITE_JOB, { proposalId }, { dedupeKey: writeDedupeKey(candidateId), maxAttempts: 1 });
 }
 
-export function enqueueMove(queue: JobQueue, candidateId: number, folder: string, revision: string): Job {
-  return queue.enqueue(MOVE_JOB, { candidateId, folder, revision }, {
+export function enqueueMove(
+  queue: JobQueue,
+  candidateId: number,
+  folder: string,
+  revision: string,
+  selection?: InboxSelection,
+): Job {
+  return queue.enqueue(MOVE_JOB, { candidateId, folder, revision, selection }, {
     dedupeKey: writeDedupeKey(candidateId),
     maxAttempts: 1,
   });

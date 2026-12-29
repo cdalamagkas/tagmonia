@@ -46,6 +46,8 @@ Cancelling a local submission or deleting Tagmonia data cannot recall a request 
 
 ## What stays on your instance
 
+When you confirm an Inbox import, Tagmonia moves the selected missing tracks locally and records paths and grouping keys in SQLite for undo. Tags stay unchanged. You can reverse the move in the Library release’s **History**. A configured Jellyfin refresh can run after either action.
+
 | Location                                              | Data and retention                                                                                                                                                                                                                                                                                       |
 | ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Music and inbox folders                               | The scanner reads audio properties, tags and pictures. Approved changes can update files, artwork and paths. These changes survive removal of the app.                                                                                                                                                   |

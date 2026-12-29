@@ -8,11 +8,11 @@ export function organize(db: Db, action: "ignore" | "restore" | "merge", ids: nu
     const merging = action === "merge";
     if (merging && ids.length < 2) return "Select at least two releases.";
     const busy = db.prepare(`SELECT 1 FROM job WHERE state IN ('queued','running') AND
- (dedupe_key = ? OR (state='running' AND (kind IN ('scan','scan_inbox') OR json_extract(payload,'$.candidateId')=?)))`);
+ (dedupe_key = ? OR (kind='move' AND json_extract(payload,'$.selection.sourceId')=?) OR (state='running' AND (kind IN ('scan','scan_inbox') OR json_extract(payload,'$.candidateId')=?)))`);
     const check = db.prepare("SELECT 1 FROM candidate WHERE id=? AND ignored=?");
     for (const id of ids) {
       if (!check.get(id, action === "restore" ? 1 : 0)) return "Selection changed. Refresh the library and try again.";
-      if (busy.get("write:" + id, id)) return "A scan or release job is in progress. Try again when it finishes.";
+      if (busy.get("write:" + id, id, id)) return "A scan or release job is in progress. Try again when it finishes.";
     }
     if (!merging) {
       const update = db.prepare("UPDATE candidate SET ignored=? WHERE id=?");

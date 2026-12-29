@@ -160,25 +160,7 @@ export async function scanLibrary(deps: ScanDeps): Promise<ScanResult> {
   const touched: number[] = [];
   for (const root of [...affectedUnits].sort()) {
     deps.signal?.throwIfAborted();
-    const files = filesInUnit(db, root);
-    const groups = groupUnit(root, files);
-    const byPath = new Map(files.map((f) => [f.path, f]));
-    const records: CandidateRecord[] = [];
-    for (const g of groups) {
-      const contentHash = candidateContentHash(
-        g.paths.map((p) => ({ path: p, size: byPath.get(p)!.size, mtimeMs: byPath.get(p)!.mtimeMs })),
-      );
-      records.push({
-        key: g.key,
-        folder: g.folder,
-        paths: g.paths,
-        hintArtist: g.hintArtist,
-        hintAlbum: g.hintAlbum,
-        hintMbid: g.hintMbid,
-        contentHash,
-      });
-    }
-    touched.push(...transaction(db, () => reconcileUnit(db, root, records, now())));
+    touched.push(...transaction(db, () => regroupUnit(db, root, now())));
   }
   report("done");
 
@@ -192,4 +174,27 @@ export async function scanLibrary(deps: ScanDeps): Promise<ScanResult> {
     candidatesTouched: touched,
     durationMs: Math.round(performance.now() - started),
   };
+}
+
+/** Reconcile indexed membership after a scan or an Inbox transfer, inside the caller's transaction. */
+export function regroupUnit(db: Db, root: string, now: number): number[] {
+  const files = filesInUnit(db, root);
+  const groups = groupUnit(root, files);
+  const byPath = new Map(files.map((f) => [f.path, f]));
+  const records: CandidateRecord[] = [];
+  for (const g of groups) {
+    const contentHash = candidateContentHash(
+      g.paths.map((p) => ({ path: p, size: byPath.get(p)!.size, mtimeMs: byPath.get(p)!.mtimeMs })),
+    );
+    records.push({
+      key: g.key,
+      folder: g.folder,
+      paths: g.paths,
+      hintArtist: g.hintArtist,
+      hintAlbum: g.hintAlbum,
+      hintMbid: g.hintMbid,
+      contentHash,
+    });
+  }
+  return reconcileUnit(db, root, records, now);
 }

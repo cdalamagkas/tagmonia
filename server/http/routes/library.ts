@@ -71,9 +71,9 @@ import { getEvidenceLink, removeEvidenceLink, setEvidenceLink } from "../../db/r
 import { canonicalUrl, isYouTubeHost, parseYouTubeUrl } from "../../providers/youtube.ts";
 import type { FolderListDto, ProposalDto, ProposalResponse } from "../../../shared/types.ts";
 import { refreshSummaries, releaseChanges, renameDto } from "../../library/summary.ts";
-import { writeBlocker } from "../../write/checks.ts";
+import { writeBlocker, writeBusy } from "../../write/checks.ts";
 import { moveBlocker, previewMove } from "../../write/move.ts";
-import { enqueueMove, enqueueWrite, writeDedupeKey } from "../../jobs/write.ts";
+import { enqueueMove, enqueueWrite, inboxSelection } from "../../jobs/write.ts";
 import { destinationOf, recentDestinations, setDestination } from "../../files/rename.ts";
 import { validateDestination } from "../../../shared/naming.ts";
 import { INBOX, PathEscapeError, Roots } from "../../fs/safe_path.ts";
@@ -889,22 +889,30 @@ export function libraryRoutes(deps: LibraryRouteDeps) {
       const confirm = c.req.param("action") === "confirm";
       if (confirm && deps.readOnly) return c.json({ error: "Read-only mode prevents moving files." }, 403);
       if (!deps.musicDir) return c.json({ error: "No library configured" }, 409);
-      const body = z.object({ folder: z.string().max(4000), revision: z.string().length(64).optional() }).strict()
+      const body = z.object({
+        selection: inboxSelection.optional(),
+        folder: z.string().max(4000),
+        revision: z.string().length(64).optional(),
+      }).strict()
         .safeParse(await c.req.json().catch(() => null));
       if (!body.success || (confirm && !body.data.revision)) {
         return c.json({ error: "Choose a folder and preview the move first." }, 400);
       }
-      const folder = body.data.folder.normalize("NFC");
-      const why = validateDestination(folder);
+      const { selection } = body.data;
+      const folder = selection ? body.data.folder : body.data.folder.normalize("NFC");
+      const why = !selection && validateDestination(folder);
       if (why) return c.json({ error: why }, 400);
       if (!getRelease(db, id)) return c.json({ error: "not found" }, 404);
       try {
-        const preview = await previewMove({ ...deps, musicDir: deps.musicDir }, id, folder);
+        const preview = await previewMove({ ...deps, musicDir: deps.musicDir }, id, folder, selection);
         if (!confirm) return c.json(preview);
         const reason = moveBlocker(preview, body.data.revision!);
         if (reason) return c.json({ error: reason }, 409);
-        if (queue.live(writeDedupeKey(id))) return c.json({ error: "A write, move or undo is already running." }, 409);
-        return c.json(toJobDto(enqueueMove(queue, id, folder, preview.revision)), 202);
+        if (writeBusy(db, queue, id)) return c.json({ error: "A write, move or undo is already running." }, 409);
+        if (selection && writeBusy(db, queue, selection.sourceId)) {
+          return c.json({ error: "Inbox release is busy." }, 409);
+        }
+        return c.json(toJobDto(enqueueMove(queue, id, folder, preview.revision, selection)), 202);
       } catch (e) {
         return c.json({ error: (e as Error).message }, 409);
       }
