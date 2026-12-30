@@ -56,10 +56,23 @@ export function migrate(db: Db, migrations: Migration[]): number[] {
     // Refuse to run an older Tagmonia on a database a newer one has migrated.
     throw new Error(`database schema v${newest} is newer than this version of Tagmonia supports`);
   }
+  // D102: preview builds shipped inbox_import as 27 before remembered_choices landed.
+  // Renumber its record in the same transaction that installs the missing migration.
+  const previewInbox = newest === 27 && migrations[26]?.name === "remembered_choices" &&
+    migrations[27]?.name === "inbox_import" &&
+    db.prepare("SELECT name FROM schema_migrations WHERE version=27").get()?.name === "inbox_import";
+  if (previewInbox) {
+    db.prepare("SELECT batch_id, inbox_merge_key, library_merge_key FROM inbox_import LIMIT 0").all();
+    done.delete(27);
+    done.add(28);
+  }
   const applied: number[] = [];
   for (const m of migrations) {
     if (done.has(m.version)) continue;
     transaction(db, () => {
+      if (previewInbox && m.version === 27) {
+        db.exec("UPDATE schema_migrations SET version=28 WHERE version=27 AND name='inbox_import'");
+      }
       db.exec(m.sql);
       db.prepare("INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)").run(
         m.version,
