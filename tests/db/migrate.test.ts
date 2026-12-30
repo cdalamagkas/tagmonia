@@ -43,3 +43,31 @@ Deno.test("file databases use WAL and are readable by the owner only", async () 
   db.close();
   await Deno.remove(dir, { recursive: true });
 });
+
+Deno.test("upgrade the preview Inbox schema without losing import history", async () => {
+  const db = openDb(":memory:");
+  try {
+    const all = await loadMigrations();
+    const preview = [...all.slice(0, 26), { ...all[27], version: 27 }];
+    migrate(db, preview);
+    db.exec(`INSERT INTO write_batch(kind,status,started_at) VALUES ('move','done',0);
+ INSERT INTO inbox_import(batch_id,inbox_merge_key) VALUES (1,'manual:fixture');`);
+    const broken = all.map((m) => m.version === 27 ? { ...m, sql: m.sql + " INVALID;" } : m);
+    assertThrows(() => migrate(db, broken));
+    assertEquals(db.prepare("SELECT name FROM schema_migrations WHERE version=27").get()?.name, "inbox_import");
+    assertEquals(migrate(db, all.slice(0, 28)), [27]);
+    assertEquals(migrate(db, all.slice(0, 28)), []);
+    assertEquals(
+      db.prepare("SELECT name FROM schema_migrations WHERE version>=27 ORDER BY version").all().map((row) => row.name),
+      ["remembered_choices", "inbox_import"],
+    );
+    assertEquals(
+      db.prepare("SELECT inbox_merge_key FROM inbox_import WHERE batch_id=1").get()?.inbox_merge_key,
+      "manual:fixture",
+    );
+    db.prepare("SELECT remembered_choice_id FROM field_proposal").all();
+    assertEquals(db.prepare("PRAGMA foreign_key_check").all(), []);
+  } finally {
+    db.close();
+  }
+});

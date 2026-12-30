@@ -43,7 +43,7 @@ import { imageInfo } from "../covers/image.ts";
 import { chooseCover, type CoverFetcher } from "../covers/fetch.ts";
 import { folderCoverPath, readFolderCover } from "../covers/folder.ts";
 import type { CoverMode } from "../covers/sources.ts";
-import { embedStatus, folderFileName, folderStatus } from "../covers/status.ts";
+import { compareFronts, embedStatus, folderFileName, folderStatus } from "../covers/status.ts";
 import { saveCover } from "../db/repo/covers.ts";
 import { missingParentWorks, tagsFromMusicBrainz } from "../proposal/musicbrainz_tags.ts";
 import type { Cited } from "../providers/musicbrainz/client.ts";
@@ -313,12 +313,13 @@ async function proposeCover(
   const choice = await chooseCover(deps.fetcher, release, matches, mode, signal);
   const { skipped } = choice;
   let cover = choice.cover;
-  // A preferred source can return a tiny original after a store supplied a larger
-  // fallback. Check one file per distinct front (D49) only for full-size replacements.
+  let comparison: ReturnType<typeof compareFronts>;
+  // D101 retains D93's one read per distinct front for full-size replacements.
   if (mode === "embed_full" && cover?.embed && embedStatus(cover.embed, files) === "changed") {
     const source = cover.source;
     try {
       const seen = new Set<string>();
+      const fronts = [];
       const roots = await Roots.open(deps.musicDir, deps.inboxDir);
       for (const file of files) {
         const front = file.pictures.find((p) => p.type === "front");
@@ -328,15 +329,9 @@ async function proposeCover(
         seen.add(key);
         const bytes = await deps.readFront(await roots.resolve(file.path));
         const current = bytes && imageInfo(bytes);
-        if (current && current.width * current.height > cover.embed.width * cover.embed.height) {
-          skipped.push({
-            source,
-            reason: `lower resolution than embedded ${current.width}×${current.height} cover`,
-          });
-          cover = null;
-          break;
-        }
+        if (current) fronts.push(current);
       }
+      comparison = compareFronts(cover.embed, fronts);
     } catch (e) {
       skipped.push({ source, reason: `cannot check embedded cover: ${(e as Error).message}` });
       cover = null;
@@ -358,7 +353,7 @@ async function proposeCover(
     mode,
     source: cover?.source ?? null,
     skipped,
-    embed: cover?.embed ?? null,
+    embed: cover?.embed ? { ...cover.embed, comparison } : null,
     folder: folderPath ? cover?.folder ?? null : null,
     embedStatus: cover?.embed ? embedStatus(cover.embed, files) : null,
     folderStatus: folderPath && cover?.folder ? folderStatus(folderCurrent, cover.folder.sha256) : null,

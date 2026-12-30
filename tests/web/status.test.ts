@@ -613,3 +613,40 @@ Deno.test("Location offers a standalone move without pending metadata, including
   assertEquals(hasPendingMetadata(proposal({ fields: [] })), false);
   assertEquals(hasPendingMetadata(proposal()), true);
 });
+
+Deno.test("a review result after a write is visible even if identification finished before the first poll", () => {
+  const written = proposal({ state: "written", chosenBy: "user", stale: true });
+  const finishedAt = 1700000000000;
+  const batch = {
+    id: 3,
+    kind: "write",
+    proposalId: written.id,
+    undoable: true,
+    finishedAt,
+  } as HistoryResponse["batches"][number];
+  const after = (identifiedAt: number) =>
+    releaseStatus(state({
+      proposal: written,
+      history: { batches: [batch] },
+      identification: { status: "needs_review", identifiedAt },
+    }));
+  assertEquals(after(finishedAt - 1).tone, "ok");
+  const latest = after(finishedAt + 5000);
+  assertEquals(latest.tone, "attention");
+  assertEquals(latest.primary?.id, "match");
+  assertEquals(latest.secondary.map((a) => a.id), ["undo"]);
+  assert(latest.sentence.includes("needs review"));
+  assert(latest.sentence.includes(new Date(finishedAt + 5000).toLocaleString()));
+});
+
+Deno.test("a newer proposal with no changes cannot hide a MusicBrainz match that needs review", () => {
+  const identification = { status: "needs_review" as const, identifiedAt: 1000 };
+  const reviewed = proposal({ chosenBy: "user", createdAt: 2000, fields: [field({ status: "unchanged" })] });
+  const result = releaseStatus(state({ identification, proposal: reviewed }));
+  assertEquals(result.tone, "attention");
+  assert(result.sentence.includes("MusicBrainz match needs review"));
+  assert(result.sentence.includes("No changes to write"));
+  assertEquals(result.primary, { id: "match", label: "Review match" });
+  assertEquals(releaseStatus(state({ identification, proposal: proposal() })).primary?.id, "write");
+  assertEquals(releaseStatus(state({ identification, proposal: { ...reviewed, stale: true } })).primary?.id, "build");
+});

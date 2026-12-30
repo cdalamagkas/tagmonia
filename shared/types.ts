@@ -544,6 +544,7 @@ export interface CoverImageDto {
 }
 
 export interface CoverProposalDto {
+  comparisonNote?: string;
   mode: Settings["covers"]["mode"];
   /** null: no source had a cover. */
   source: CoverSourceId | null;

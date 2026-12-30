@@ -12,7 +12,7 @@ export interface CoverProposal {
   mode: CoverMode;
   source: CoverSource | null;
   skipped: { source: CoverSource; reason: string }[];
-  embed: CachedImage | null;
+  embed: (CachedImage & { comparison?: { preferCurrent: boolean; note: string } }) | null;
   folder: CachedImage | null;
   embedStatus: CoverStatus | null;
   folderStatus: CoverStatus | null;
@@ -26,7 +26,7 @@ export function saveCover(db: Db, proposalId: number, c: Omit<CoverProposal, "de
   db.prepare(
     `INSERT OR REPLACE INTO cover_proposal (proposal_id, mode, source, skipped, embed, folder, embed_status,
        folder_status, folder_path, folder_current, decision)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'auto')`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     proposalId,
     c.mode,
@@ -38,6 +38,7 @@ export function saveCover(db: Db, proposalId: number, c: Omit<CoverProposal, "de
     c.folderStatus,
     c.folderPath,
     c.folderCurrent,
+    c.embed?.comparison?.preferCurrent ? "kept_current" : "auto",
   );
 }
 

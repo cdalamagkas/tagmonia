@@ -299,6 +299,7 @@ function coverDto(db: Db, proposalId: number, fileIds: number[]): CoverProposalD
     mode: c.mode,
     source: c.source,
     skipped: c.skipped,
+    comparisonNote: c.embed?.comparison?.preferCurrent ? c.embed.comparison.note : undefined,
     embed: ids.length ? image(c.embed, "embed") : null,
     folder: image(c.folder, "folder"),
     embedStatus: c.embedStatus,

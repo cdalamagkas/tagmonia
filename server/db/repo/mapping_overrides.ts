@@ -39,3 +39,30 @@ export function clearMappingOverride(db: Db, candidateId: number, releaseMbid: s
   );
   return r.changes > 0;
 }
+
+/**
+ * Display only (D104). Keep the automatic verdict for scoring, job decisions and reset.
+ * The Match tab shows the proposal's edition, or the top match before a proposal exists.
+ * The mapping API enforces unique assignments. Every local file must still be readable
+ * and paired to a current release track, but a partial album can omit tracks.
+ */
+export const DISPLAY_STATUS = `CASE WHEN c.status='needs_review'
+  AND c.identified_hash=c.content_hash AND c.file_count>0 AND EXISTS (
+    SELECT 1 FROM mapping_override o
+    JOIN match m ON m.candidate_id=o.candidate_id AND m.release_mbid=o.release_mbid
+    WHERE o.candidate_id=c.id AND o.release_mbid=coalesce(
+      (SELECT CASE WHEN p.state='discarded' THEN '' ELSE ifnull(p.release_mbid,'') END
+       FROM proposal p WHERE p.candidate_id=c.id ORDER BY p.id DESC LIMIT 1),
+      (SELECT release_mbid FROM match WHERE candidate_id=c.id AND rank=0)
+    )
+    AND c.file_count=(
+      SELECT count(*) FROM json_each(o.pairs) pair
+      JOIN library_file f ON f.id=json_extract(pair.value,'$.fileId')
+      WHERE f.candidate_id=c.id AND f.read_error IS NULL
+        AND json_extract(pair.value,'$.trackId') IN (
+          SELECT json_extract(value,'$.trackId') FROM json_each(m.track_mapping,'$.pairs')
+          UNION ALL
+          SELECT json_extract(value,'$.trackId') FROM json_each(m.track_mapping,'$.unmatchedTracks')
+        )
+    )
+  ) THEN 'matched' ELSE c.status END`;

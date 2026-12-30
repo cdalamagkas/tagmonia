@@ -1,4 +1,5 @@
 /** Data access for `match` and candidate identification state (ARCHITECTURE.md §6.1, §8). */
+import { DISPLAY_STATUS } from "./mapping_overrides.ts";
 import type { Db } from "../db.ts";
 import { transaction } from "../db.ts";
 import type { IdentifiedRelease, IdentifyResult } from "../../identify/identify.ts";
@@ -129,8 +130,8 @@ export interface IdentificationState {
 
 export function identificationState(db: Db, candidateId: number): IdentificationState | undefined {
   const r = db.prepare(
-    `SELECT status, identified_at, identify_error, identified_hash, content_hash, unexamined_editions
-     FROM candidate WHERE id = ?`,
+    `SELECT ${DISPLAY_STATUS} AS status, identified_at, identify_error, identified_hash, content_hash, unexamined_editions
+     FROM candidate c WHERE c.id = ?`,
   ).get(candidateId) as {
     status: string;
     identified_at: number | null;

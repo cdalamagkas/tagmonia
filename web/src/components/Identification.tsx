@@ -659,8 +659,7 @@ function EditionPicker(
   );
 }
 
-function nothingYet(d: IdentificationDto, busy: boolean): string {
-  if (busy) return "Identifying on MusicBrainz…";
+function nothingYet(d: IdentificationDto): string {
   if (d.status === "identifying") return "Identification stopped. Choose Identify again to retry.";
   if (d.status === "new" || d.status === "changed") return "Not identified yet; identification runs after each scan.";
   if (d.status === "error") return `Identification failed: ${d.error ?? "unknown error"}`;
@@ -754,15 +753,17 @@ export function Identification(
         <div class="tm-toolbar">
           <div>
             <h2>Where the tags come from</h2>
-            <p class="tm-muted tm-section-note">
-              {busy ? "Identifying…" : data.identifiedAt ? `Identified ${when(data.identifiedAt)}` : "Never identified"}
-              {data.stale && (
-                <>
-                  {" · "}
-                  <span class="tm-badge tm-badge-warn tm-inline">files changed since</span>
-                </>
-              )}
-            </p>
+            {v.showIdentificationNotes && (
+              <p class="tm-muted tm-section-note">
+                {data.identifiedAt ? `Identified ${when(data.identifiedAt)}` : "Never identified"}
+                {data.stale && (
+                  <>
+                    {" · "}
+                    <span class="tm-badge tm-badge-warn tm-inline">files changed since</span>
+                  </>
+                )}
+              </p>
+            )}
           </div>
           <div class="tm-actions">
             <button
@@ -856,7 +857,7 @@ export function Identification(
                 <Evidence m={subject} open={v.uncertain} />
               </>
             )
-            : <p class="tm-muted">{nothingYet(data, busy)}</p>
+            : v.showIdentificationNotes && <p class="tm-muted">{nothingYet(data)}</p>
         )}
 
         {evidence && !youtubeSource && (
