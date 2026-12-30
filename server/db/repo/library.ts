@@ -1,5 +1,6 @@
 /** Data access for library_file and candidate (ARCHITECTURE.md §6.1). */
 import { INBOX, isInboxPath } from "../../fs/safe_path.ts";
+import { DISPLAY_STATUS } from "./mapping_overrides.ts";
 import type { Db } from "../db.ts";
 import type {
   FolderNodeDto,
@@ -263,7 +264,7 @@ interface ReleaseSqlRow {
 }
 
 const RELEASE_SELECT = `
-  SELECT c.id, c.folder, c.hint_artist, c.hint_album, c.hint_mbid, c.file_count, c.status, c.updated_at,
+  SELECT c.id, c.folder, c.hint_artist, c.hint_album, c.hint_mbid, c.file_count, ${DISPLAY_STATUS} AS status, c.updated_at,
          (SELECT group_concat(DISTINCT f.format) FROM library_file f WHERE f.candidate_id = c.id) AS formats,
          (SELECT count(*) FROM library_file f WHERE f.candidate_id = c.id AND f.read_error IS NOT NULL) AS errors,
          (SELECT count(*) FROM library_file f WHERE f.candidate_id = c.id AND f.pictures <> '[]') AS covers,
@@ -308,8 +309,8 @@ function likePattern(q: string): string {
 /** The library list's status filter (D75): prepared changes first, then where identification stands. */
 export const STATUS_FILTER: Record<ReleaseStatusFilter, string> = {
   ignored: "c.ignored = 1",
-  matched: "c.status = 'matched'",
-  review: "c.status = 'needs_review'",
+  matched: `${DISPLAY_STATUS} = 'matched'`,
+  review: `${DISPLAY_STATUS} = 'needs_review'`,
   ready: "s.state = 'ready'",
   choices: "s.state = 'choices'",
   stale: "s.state = 'stale'",

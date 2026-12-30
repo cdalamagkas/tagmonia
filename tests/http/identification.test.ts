@@ -4,7 +4,7 @@ import { reconcileUnit, upsertFile } from "../../server/db/repo/library.ts";
 import { saveIdentifyResult } from "../../server/db/repo/matches.ts";
 import { identify } from "../../server/identify/identify.ts";
 import { buildEvidence } from "../../server/jobs/identify.ts";
-import { getRelease } from "../../server/db/repo/library.ts";
+import { getRelease, releaseIds } from "../../server/db/repo/library.ts";
 import type { IdentificationDto, JobDto } from "../../shared/types.ts";
 import { makeTestApp, signIn, type TestApp } from "../helpers/app.ts";
 import { BEETHOVEN_5, FakeMb, loadRelease, variant } from "../identify/helpers.ts";
@@ -199,12 +199,14 @@ Deno.test("the user's track mapping (D89): saved, shown over the match, validate
     const automatic = before.mapping.pairs.map(({ trackId, fileId }) => ({ trackId, fileId }));
     assertEquals((await put({ releaseMbid, pairs: automatic })).status, 200);
     assertEquals((await get()).userMapping, true, "confirming the displayed assignment pins it without editing");
+    assertEquals(getRelease(t.db, id)?.release.status, "matched");
     const res = await put({ releaseMbid, pairs });
     assertEquals(res.status, 200);
     assertEquals(await res.json(), { job: null }, "no proposal for this release yet, so nothing to rebuild");
 
     const after = await get();
     assertEquals(after.userMapping, true);
+    assertEquals(getRelease(t.db, id)?.release.status, "needs_review", "one local file was left out");
     assertEquals(
       after.mapping.pairs.map((p) => [p.position, p.fileId]).sort(),
       [[1, byPos.get(2)!.fileId], [2, byPos.get(1)!.fileId], [3, byPos.get(3)!.fileId]],
@@ -215,7 +217,54 @@ Deno.test("the user's track mapping (D89): saved, shown over the match, validate
     assertEquals(after.score, before.score, "the score stays identification's");
 
     const del = (mbid: string) => t.request(`${path}/${mbid}`, { method: "DELETE", cookie, csrf });
+    assertEquals((await put({ releaseMbid, pairs: automatic })).status, 200);
     assertEquals((await del(releaseMbid)).status, 200);
+    assertEquals(getRelease(t.db, id)?.release.status, "needs_review");
     assertEquals((await get()).userMapping, false);
     assertEquals((await del(releaseMbid)).status, 404);
+  }));
+
+Deno.test("confirming a partial album clears review for the chosen edition across the Library and Match tab", () =>
+  withApp(async (t, { cookie, csrf }) => {
+    const id = await seedIdentified(t);
+    const base = `/api/library/releases/${id}`;
+    const identification = async (): Promise<IdentificationDto> =>
+      await (await t.request(base + "/identification", { cookie })).json();
+    const before = (await identification()).matches[0];
+    const file = before.mapping.pairs[0].fileId;
+    t.db.prepare("DELETE FROM library_file WHERE candidate_id=? AND id<>?").run(id, file);
+    t.db.prepare("UPDATE candidate SET file_count=1 WHERE id=?").run(id);
+    t.db.prepare(`INSERT INTO proposal(candidate_id,release_mbid,state,chosen_by,based_on_hash,created_at,updated_at)
+ VALUES (?,?,'needs_review','user','h1',1,1)`).run(id, before.releaseMbid);
+    const pairs = before.mapping.pairs.map(({ fileId, trackId }) => ({
+      fileId: fileId === file ? file : null,
+      trackId,
+    }));
+    const put = await t.request(base + "/mapping", {
+      method: "PUT",
+      cookie,
+      csrf,
+      body: JSON.stringify({ releaseMbid: before.releaseMbid, pairs }),
+    });
+    assertEquals(put.status, 200);
+    const check = async (status: "matched" | "needs_review") => {
+      const result = await identification();
+      assertEquals(result.status, status);
+      assertEquals(result.matches[0].score, before.score);
+      assertEquals(getRelease(t.db, id)?.release.status, status);
+      const matched = status === "matched";
+      const list = await (await t.request("/api/library/releases?status=matched", { cookie })).json();
+      assertEquals([list.total, list.counts.matched, list.counts.review], matched ? [1, 1, 0] : [0, 0, 1]);
+      assertEquals(releaseIds(t.db, { status: "review" }, 10), matched ? [] : [id]);
+    };
+    await check("matched");
+    t.db.prepare("UPDATE proposal SET release_mbid=? WHERE candidate_id=?").run(CD, id);
+    await check("needs_review");
+    t.db.prepare("UPDATE proposal SET release_mbid=? WHERE candidate_id=?").run(before.releaseMbid, id);
+    t.db.prepare("UPDATE candidate SET content_hash='changed' WHERE id=?").run(id);
+    await check("needs_review");
+    t.db.prepare("UPDATE candidate SET content_hash='h1' WHERE id=?").run(id);
+    await check("matched");
+    t.db.prepare("DELETE FROM mapping_override WHERE candidate_id=?").run(id);
+    await check("needs_review");
   }));
