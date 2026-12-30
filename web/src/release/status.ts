@@ -161,6 +161,16 @@ export function releaseStatus(s: ReleaseState): ReleaseStatus {
   };
 }
 
+function reviewMatch(ident: IdentificationDto, secondary: Action[], noChanges = false): ReleaseStatus {
+  const checked = ident.identifiedAt === null ? "" : ` · Checked ${new Date(ident.identifiedAt).toLocaleString()}`;
+  return {
+    tone: "attention",
+    sentence: `MusicBrainz match needs review${noChanges ? " · No changes to write" : ""}${checked}`,
+    primary: { id: "match", label: "Review match" },
+    secondary: secondary.filter((action) => action.id !== "match"),
+  };
+}
+
 function statusOf(s: ReleaseState): ReleaseStatus {
   const { identification: ident, proposal: pr, history } = s;
   const p = pr.proposal;
@@ -219,6 +229,7 @@ function statusOf(s: ReleaseState): ReleaseStatus {
       };
     }
     if (n === 0) {
+      if (ident.status === "needs_review") return reviewMatch(ident, extra, true);
       return {
         tone: "ok",
         sentence: "Everything is already right",
@@ -246,6 +257,10 @@ function statusOf(s: ReleaseState): ReleaseStatus {
       addToMusicBrainz(p, s.submission),
       batch && !pr.readOnly ? { id: "undo" as const, label: "Undo" } : null,
     ].filter((a): a is Action => !!a);
+    // A fast recheck can finish before the page ever sees a running job.
+    if (ident.status === "needs_review" && ident.identifiedAt !== null && ident.identifiedAt > at) {
+      return reviewMatch(ident, secondary);
+    }
     return {
       tone: "ok",
       sentence: `Written ${new Date(at).toLocaleString()} · nothing left to change`,
