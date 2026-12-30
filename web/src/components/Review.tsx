@@ -398,6 +398,12 @@ function CoverLine(
         </figure>
       </span>
       <span class="tm-change-marks tm-muted tm-small-note">
+        {cover.comparisonNote && (
+          <span>
+            {cover.comparisonNote}
+            <br />
+          </span>
+        )}
         {COVER_SOURCES[cover.source] ?? cover.source}, {where || MODES[cover.mode]}{" "}
         <a href="/settings/tags" onClick={onLinkClick} title="Settings → Tags & covers">(how covers are written)</a>
       </span>

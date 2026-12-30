@@ -610,7 +610,7 @@ Default policy, configurable per field in settings:
 | Original date | MusicBrainz (release group first release) | |
 | Label, catalog number, barcode, country, media | MusicBrainz → Discogs | Discogs is strongest for physical pressings |
 | Genre | **MusicBrainz genres** by default (D27): release-group and release genres merged by vote count, up to 5, written to `genre`. Configurable: Discogs genres/styles, or none | Maintainer choice; MusicBrainz genres are a curated list, not free-form tags |
-| Cover art | Cover Art Archive → iTunes → Deezer → Tidal → Discogs → Bandcamp → Spotify (front cover; store order = their usual image size) | Resolution, size and source shown in the review; written per the cover setting (D49) |
+| Cover art | Cover Art Archive → iTunes → Deezer → Tidal → Discogs → Bandcamp → Spotify (front cover; store order = their usual image size) | Resolution, size and source shown in the review; written per the cover setting (D49). Full-size replacements prefer near-square artwork, then pixel count (D101) |
 | ISRC | MusicBrainz → Deezer → iTunes → Tidal → Spotify, per track; filled only, never a conflict | A recording legitimately has several ISRCs |
 | Provider IDs | Each provider for its own ID | |
 
@@ -1121,6 +1121,7 @@ Accepted and built 2026-11-25, after Phase 5 part 2, in four PRs (the Changes ta
 | D98 | 2026-12-26 | Keep [PRIVACY.md](../PRIVACY.md) with the code. Link it from the README and Settings → About, using the running release tag or main for development builds. | Keep separate copies of the notice | Users can check the behavior of their installed version. Operators supply deployment-specific details. |
 | D99 | 2026-12-27 | Remember explicit conflict choices per candidate, edition, file and field, only against the same evidence; allow Forget and cascade deletion. | Reapply a source preference globally or retain replaceable proposal rows | Issue #90: avoid repeated questions without silently resolving a different disagreement or modifying written tags. |
 | D100 | 2026-12-29 | Start **Import to release** beside the other Library selection actions. Import selected Inbox tracks into an existing Library release through the move journal (§11.3). Preserve its ID and use the manual grouping override. | Move to a template folder, then merge by tags | Partial downloads may have different album tags. Explicit membership survives regrouping and needs no tag rewrite. |
+| D101 | 2026-12-30 | Revise D93 for full-size embedded fronts. Prefer square artwork (short side at least 95% of long side), then pixel count. Compare against the best mapped front. Keep less-preferred suggestions visible and unchecked. Save the comparison in the proposal’s embed JSON for review. | Hide smaller images | Widescreen thumbnails can have more pixels than square album art. Users can choose either image before writing. Provider order, read errors, sized embeds and folder writes retain their previous behavior. |
 
 ---
 

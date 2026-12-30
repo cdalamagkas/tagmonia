@@ -2,7 +2,7 @@
 import { assert, assertEquals } from "@std/assert";
 import { join } from "node:path";
 import type { Db } from "../../server/db/db.ts";
-import { getCover } from "../../server/db/repo/covers.ts";
+import { coverWrites, getCover, setCoverDecision } from "../../server/db/repo/covers.ts";
 import { setSearchTerms } from "../../server/db/repo/search_terms.ts";
 import { matchesFor } from "../../server/db/repo/matches.ts";
 import { setMappingOverride } from "../../server/db/repo/mapping_overrides.ts";
@@ -297,7 +297,7 @@ Deno.test("found providers are merged into the fields: fallbacks are marked, dis
   assertEquals(providerMatches(db, p.id).find((m) => m.provider === "discogs")?.status, "found");
 });
 
-Deno.test("full-size identification skips a smaller archive cover across repeated proposals", async () => {
+Deno.test("full-size review keeps smaller alternatives visible and prefers square artwork", async () => {
   const { db, id } = await setup();
   const music = await Deno.makeTempDir();
   try {
@@ -307,6 +307,7 @@ Deno.test("full-size identification skips a smaller archive cover across repeate
     }
     const queue = new JobQueue(db, { logger: nullLogger });
     let edge = 3000;
+    let current = fakeJpeg(3000, 3000);
     let reads = 0;
     registerProposeJob(queue, {
       db,
@@ -318,7 +319,7 @@ Deno.test("full-size identification skips a smaller archive cover across repeate
         mode: () => "embed_full",
         readFront: () => {
           reads++;
-          return Promise.resolve(fakeJpeg(3000, 3000));
+          return Promise.resolve(current);
         },
         fetcher: {
           listing: () => Promise.resolve({ images: [{ front: true, image: "archive", thumbnails: {} }] }),
@@ -346,11 +347,23 @@ Deno.test("full-size identification skips a smaller archive cover across repeate
     assertEquals((await identify(3000)).embedStatus, "unchanged");
     assertEquals(reads, 0);
     const small = await identify(264);
-    assertEquals(small.embed, null);
-    assertEquals(small.skipped[0].reason, "lower resolution than embedded 3000×3000 cover");
+    assertEquals(small.embed?.width, 264);
+    assertEquals(small.decision, "kept_current");
+    assertEquals(coverWrites(small, true).embed, false);
+    assert(small.embed?.comparison?.note.includes("3000×3000"));
+    const proposalId = latestProposal(db, id)!.id;
+    setCoverDecision(db, proposalId, "accepted", Date.now());
+    assertEquals(coverWrites(getCover(db, proposalId), true).embed, true);
     assertEquals((await identify(3000)).embedStatus, "unchanged");
     assertEquals((await identify(4000)).embedStatus, "changed");
     assertEquals(reads, 2);
+    current = fakeJpeg(1280, 720);
+    const square = await identify(800);
+    assertEquals(square.decision, "auto");
+    assertEquals(coverWrites(square, true).embed, true);
+    assertEquals(square.embed?.comparison, undefined);
+    setCoverDecision(db, latestProposal(db, id)!.id, "kept_current", Date.now());
+    assertEquals(coverWrites(getCover(db, latestProposal(db, id)!.id), true).embed, false);
   } finally {
     await Deno.remove(music, { recursive: true });
   }
