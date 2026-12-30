@@ -237,3 +237,24 @@ Deno.test("reassigning (D89): choosing a file that is on another track swaps the
 Deno.test("a mapping stored before track ids were kept cannot be edited", () => {
   assertEquals(assignmentOf(match(A, { remappable: false })), null);
 });
+
+Deno.test("Match leaves identification progress to the header and restores notes when the job ends", () => {
+  const waiting = ident({ status: "identifying", matches: [], editions: [], identifiedAt: null });
+  for (const state of ["queued", "running"] as const) {
+    const job = {
+      id: 1,
+      kind: "identify",
+      state,
+      progress: null,
+      result: null,
+      error: null,
+      createdAt: 1,
+      startedAt: null,
+      finishedAt: null,
+    };
+    assertEquals(matchView({ ...waiting, job }, null).showIdentificationNotes, false);
+    assertEquals(matchView(ident({ job }), null).showIdentificationNotes, false);
+  }
+  assertEquals(matchView(waiting, null).showIdentificationNotes, true);
+  assertEquals(matchView(ident(), null).showIdentificationNotes, true);
+});

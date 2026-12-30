@@ -69,6 +69,8 @@ export interface MappingView {
 }
 
 export interface MatchView {
+  /** The header already reports progress while a job is active. */
+  showIdentificationNotes: boolean;
   source: Source;
   /** The release the evidence and mapping are about: the chosen one, else the best match. */
   subject: MatchDto | null;
@@ -250,6 +252,7 @@ export function matchView(ident: IdentificationDto, p: ProposalDto | null): Matc
   const subjectId = source.kind === "musicbrainz" ? source.mbid : subject?.releaseMbid ?? null;
   const editionIds = new Set(ident.editions.map((e) => e.releaseMbid));
   return {
+    showIdentificationNotes: !ident.job,
     source,
     subject,
     // A release the user chose is not "uncertain"; an automatic choice or a suggestion can be.
