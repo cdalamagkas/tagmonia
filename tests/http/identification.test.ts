@@ -111,6 +111,7 @@ Deno.test("re-identify queues one job per release and shows it while live; it ne
     const body: IdentificationDto = await (await t.request(`/api/library/releases/${id}/identification`, { cookie }))
       .json();
     assertEquals(body.job?.id, a.id);
+    assertEquals(t.queue.get(a.id)!.payload, { candidateId: id, refreshGenres: true });
   }));
 
 Deno.test("identification of an unknown release is 404", () =>

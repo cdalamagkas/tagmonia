@@ -503,7 +503,7 @@ export function libraryRoutes(deps: LibraryRouteDeps) {
           skipped.push({ id, name: releaseName(db, id), reason });
           continue;
         }
-        if (action === "identify") enqueueIdentify(queue, [id]);
+        if (action === "identify") enqueueIdentify(queue, [id], undefined, { refreshGenres: true });
         else if (action === "fingerprint") enqueueFingerprint(queue, id);
         else if (action === "submit_fingerprints") enqueueSubmit(queue, id);
         else {
@@ -729,7 +729,10 @@ export function libraryRoutes(deps: LibraryRouteDeps) {
           );
         }
       }
-      const [job] = enqueueIdentify(queue, [id], releaseMbid, { byFingerprint: body.data.byFingerprint });
+      const [job] = enqueueIdentify(queue, [id], releaseMbid, {
+        byFingerprint: body.data.byFingerprint,
+        refreshGenres: !releaseMbid && !body.data.byFingerprint,
+      });
       return c.json(toJobDto(job), 202);
     })
     .get("/releases/:id{[0-9]+}/proposal", (c) => {

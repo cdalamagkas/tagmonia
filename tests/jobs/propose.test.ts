@@ -1,5 +1,10 @@
 /** The propose job: lookups, stored proposal, automatic proposals after a confident match. */
 import { assert, assertEquals } from "@std/assert";
+import { MusicBrainzClient } from "../../server/providers/musicbrainz/client.ts";
+import { RateLimiter } from "../../server/providers/ratelimit.ts";
+import { SnapshotCache } from "../../server/providers/snapshots.ts";
+import { USER_AGENT } from "../../server/version.ts";
+import { FakeClock } from "../helpers/fake_clock.ts";
 import { join } from "node:path";
 import type { Db } from "../../server/db/db.ts";
 import { coverWrites, getCover, setCoverDecision } from "../../server/db/repo/covers.ts";
@@ -27,7 +32,7 @@ import { BEETHOVEN_5, FakeMb, loadRelease, loadWork, SYMPHONY_5 } from "../ident
 const release = await loadRelease(BEETHOVEN_5);
 const symphony = await loadWork(SYMPHONY_5);
 
-function seed(db: Db): number {
+function seed(db: Db, genre?: string[]): number {
   for (const id of [1, 2, 3, 4, 5]) {
     db.prepare(
       "INSERT INTO snapshot (id, provider, request_key, status, fetched_at, body_path, size) VALUES (?, 'musicbrainz', ?, 200, 0, 'x', 0)",
@@ -48,7 +53,7 @@ function seed(db: Db): number {
       channels: null,
       bitrateKbps: null,
       // An already half-tagged rip: the title is right, the album is spelled differently.
-      tags: { title: t.title, tracknumber: t.position, album: "Symphony No. 5", albumartist: "Karajan" },
+      tags: { genre, title: t.title, tracknumber: t.position, album: "Symphony No. 5", albumartist: "Karajan" },
       pictures: [],
       readError: null,
       scannedAt: 1,
@@ -65,7 +70,7 @@ function seed(db: Db): number {
   }], 1)[0];
 }
 
-async function setup() {
+async function setup(genre?: string[]) {
   const db = await memoryDb();
   const mb = new FakeMb([release]);
   mb.works.set(SYMPHONY_5, symphony);
@@ -77,8 +82,59 @@ async function setup() {
   });
   const queue = new JobQueue(db, { logger: nullLogger, retryBaseMs: 10 });
   registerProposeJob(queue, { db, mb, settings: () => ({ genres: "musicbrainz", maxGenres: 5 }), logger: nullLogger });
-  return { db, mb, queue, id: seed(db) };
+  return { db, mb, queue, id: seed(db, genre) };
 }
+
+function prepareConfidentMatch(db: Db, mb: FakeMb) {
+  mb.search = () => [release];
+  // The rip is tagged like the release, so identification is confident.
+  db.prepare("UPDATE library_file SET current_tags = json_set(current_tags, '$.album', ?, '$.albumartist', ?)").run(
+    release.title,
+    "Beethoven; Berlin Philharmonic Orchestra, Herbert von Karajan",
+  );
+}
+
+Deno.test("Identify again refreshes cached MusicBrainz genres and proposes classical over Music", async () => {
+  const { db, id, mb, queue } = await setup(["Music"]);
+  const dir = await Deno.makeTempDir();
+  try {
+    let calls = 0;
+    const client = new MusicBrainzClient({
+      cache: new SnapshotCache(db, dir),
+      http: {
+        userAgent: USER_AGENT,
+        limiter: new RateLimiter({ requests: 1, perMs: 1000 }, new FakeClock()),
+        fetch: () =>
+          Promise.resolve(
+            Response.json({ id: BEETHOVEN_5, genres: ++calls === 1 ? [] : [{ id: "g", name: "classical", count: 1 }] }),
+          ),
+      },
+    });
+    mb.lookupReleaseExtras = client.lookupReleaseExtras.bind(client);
+    prepareConfidentMatch(db, mb);
+    registerIdentifyJob(queue, { db, mb, config: () => DEFAULT_IDENTIFY, logger: nullLogger });
+    for (const refreshGenres of [false, false, true]) {
+      enqueueIdentify(queue, [id], undefined, { refreshGenres });
+      await queue.drain();
+      await queue.drain();
+      assertEquals(latestProposal(db, id)?.chosenBy, "auto");
+      if (!refreshGenres) {
+        assertEquals(calls, 1);
+        assert(!latestProposal(db, id)!.fields.some((f) => f.field === "genre"));
+      }
+    }
+    const genre = latestProposal(db, id)!.fields.find((f) => f.field === "genre");
+    assertEquals(genre?.proposed, ["classical"]);
+    assertEquals(genre?.current, ["Music"]);
+    assertEquals((await client.lookupReleaseExtras(BEETHOVEN_5))?.value.genres[0].name, "classical");
+    assertEquals(calls, 2);
+    enqueuePropose(queue, id, BEETHOVEN_5, "user");
+    await queue.drain();
+    assertEquals(calls, 3);
+  } finally {
+    await Deno.remove(dir, { recursive: true });
+  }
+});
 
 Deno.test("a proposal is built from the release, its genres and its parent works", async () => {
   const { db, mb, queue, id } = await setup();
@@ -181,12 +237,7 @@ Deno.test("an automatic proposal never replaces one the user chose", async () =>
 
 Deno.test("a confident identification prepares the proposal automatically", async () => {
   const { db, mb, queue, id } = await setup();
-  mb.search = () => [release];
-  // The rip is tagged like the release, so identification is confident.
-  db.prepare("UPDATE library_file SET current_tags = json_set(current_tags, '$.album', ?, '$.albumartist', ?)").run(
-    release.title,
-    "Beethoven; Berlin Philharmonic Orchestra, Herbert von Karajan",
-  );
+  prepareConfidentMatch(db, mb);
   registerIdentifyJob(queue, { db, mb, config: () => DEFAULT_IDENTIFY, logger: nullLogger });
   enqueueIdentify(queue, [id]);
   await queue.drain();

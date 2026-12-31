@@ -112,6 +112,20 @@ Deno.test("writing in bulk: only the ready ones are queued; the others say why",
   }
 });
 
+Deno.test("Identify again requests fresh genres for each selected release", async () => {
+  const { t, ids, bulk, jobs } = await app();
+  try {
+    const selected = [ids.ready1, ids.ready2];
+    const response = await bulk({ action: "identify", ids: selected });
+    assertEquals(response.status, 202);
+    const queued = jobs("identify");
+    assertEquals(queued.map((p) => p.candidateId).sort(), selected.sort());
+    assertEquals(queued.map((p) => p.refreshGenres), [true, true]);
+  } finally {
+    await t.cleanup();
+  }
+});
+
 Deno.test("everything a view shows: the same folder and status as the list", async () => {
   const { t, ids, bulk, jobs } = await app();
   try {
@@ -119,6 +133,7 @@ Deno.test("everything a view shows: the same folder and status as the list", asy
     assertEquals([ready.queued, ready.skippedTotal], [2, 0]);
     const jazz = (await (await bulk({ action: "identify", view: { ...VIEW, folder: "Jazz" } })).json()) as BulkResponse;
     assertEquals(jazz.queued, 2);
+    assertEquals(jobs("identify").map((p) => p.refreshGenres), [true, true]);
     assertEquals(jobs("identify").map((p) => p.candidateId).sort(), [ids.none, ids.nothing].sort());
   } finally {
     await t.cleanup();
