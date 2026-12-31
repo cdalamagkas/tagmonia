@@ -26,6 +26,8 @@ const payloadSchema = z.object({
   releaseMbid: mbidSchema.optional(),
   /** "Find by AcoustID fingerprint" (D83): AcoustID always included, asked afresh. */
   byFingerprint: z.boolean().optional(),
+  /** A release-page request can still produce an automatically chosen match. */
+  refreshGenres: z.boolean().optional(),
 });
 
 export interface IdentifyJobDeps {
@@ -147,7 +149,9 @@ export function registerIdentifyJob(queue: JobQueue, deps: IdentifyJobDeps): voi
       if (result.fingerprintError) deps.logger.warn("fingerprinting skipped", { error: result.fingerprintError });
       saveIdentifyResult(deps.db, candidateId, contentHash, result, now());
       // Confident and unambiguous: prepare the proposal so the review is ready (§10).
-      if (result.verdict === "matched") autoPropose(deps.db, queue, candidateId, result.ranked[0].releaseId);
+      if (result.verdict === "matched") {
+        autoPropose(deps.db, queue, candidateId, result.ranked[0].releaseId, parsed.data.refreshGenres);
+      }
       if (result.skipped.length) deps.logger.warn("releases skipped", { candidateId, skipped: result.skipped });
       return {
         candidateId,
@@ -183,12 +187,13 @@ export function enqueueIdentify(
   queue: JobQueue,
   candidateIds: number[],
   releaseMbid?: string,
-  opts: { byFingerprint?: boolean } = {},
+  opts: { byFingerprint?: boolean; refreshGenres?: boolean } = {},
 ): Job[] {
   return candidateIds.map((id) =>
     queue.enqueue(IDENTIFY_JOB, {
       candidateId: id,
       ...(releaseMbid ? { releaseMbid } : {}),
+      ...(opts.refreshGenres ? { refreshGenres: true } : {}),
       ...(opts.byFingerprint ? { byFingerprint: true } : {}),
     }, {
       dedupeKey: identifyDedupeKey(id),

@@ -60,7 +60,10 @@ export const PROPOSE_JOB = "propose";
 
 export interface ProposalSource {
   lookupRelease(mbid: string, signal?: AbortSignal): Promise<Cited<MbRelease> | null>;
-  lookupReleaseExtras(mbid: string, signal?: AbortSignal): Promise<Cited<MbReleaseExtras> | null>;
+  lookupReleaseExtras(
+    mbid: string,
+    opts?: { signal?: AbortSignal; refresh?: boolean },
+  ): Promise<Cited<MbReleaseExtras> | null>;
   lookupWork(mbid: string, signal?: AbortSignal): Promise<Cited<MbWork> | null>;
 }
 
@@ -125,6 +128,7 @@ const payloadSchema = z.union([
     candidateId: z.number().int().positive(),
     releaseMbid: mbidSchema,
     chosenBy: z.enum(["auto", "user"]),
+    refreshGenres: z.boolean().optional(),
     /** Another MusicBrainz server than the configured one: the test server after a test submission (D52). */
     server: z.literal("https://test.musicbrainz.org").optional(),
   }),
@@ -164,7 +168,7 @@ export function registerProposeJob(queue: JobQueue, deps: ProposeJobDeps): void 
   queue.register(PROPOSE_JOB, async ({ job, signal }): Promise<ProposeJobResult | null> => {
     const parsed = payloadSchema.safeParse(job.payload);
     if (!parsed.success) throw new PermanentJobError("invalid propose payload");
-    const { candidateId, chosenBy } = parsed.data;
+    const { candidateId } = parsed.data;
     const found = getRelease(deps.db, candidateId);
     if (!found || isIgnored(deps.db, candidateId)) return null;
     const { content_hash: contentHash } = deps.db.prepare("SELECT content_hash FROM candidate WHERE id = ?").get(
@@ -177,8 +181,7 @@ export function registerProposeJob(queue: JobQueue, deps: ProposeJobDeps): void 
     if ("youtubeUrl" in parsed.data) {
       return await proposeFromYouTube(deps, new URL(parsed.data.youtubeUrl), found, contentHash, now, signal);
     }
-    const { releaseMbid, server } = parsed.data;
-    return await proposeFromMusicBrainz(deps, { releaseMbid, server, chosenBy }, found, contentHash, now, signal);
+    return await proposeFromMusicBrainz(deps, parsed.data, found, contentHash, now, signal);
   }, { retry: true });
 }
 
@@ -189,7 +192,7 @@ export function registerProposeJob(queue: JobQueue, deps: ProposeJobDeps): void 
  */
 async function proposeFromMusicBrainz(
   deps: ProposeJobDeps,
-  from: { releaseMbid: string; server?: string; chosenBy: ChosenBy; foundFrom?: string },
+  from: { releaseMbid: string; server?: string; chosenBy: ChosenBy; foundFrom?: string; refreshGenres?: boolean },
   found: NonNullable<ReturnType<typeof getRelease>>,
   contentHash: string,
   now: () => number,
@@ -205,7 +208,10 @@ async function proposeFromMusicBrainz(
 
   const settings = deps.settings();
   // Genres and links to other providers in one request; links are needed even with genres off.
-  const extras = await mb.lookupReleaseExtras(rel.value.id, signal);
+  const extras = await mb.lookupReleaseExtras(rel.value.id, {
+    signal,
+    refresh: settings.genres === "musicbrainz" && (chosenBy === "user" || from.refreshGenres === true),
+  });
   if (extras) snapshotIds.push(extras.snapshotId);
   const genres: MbReleaseExtras | null = settings.genres === "musicbrainz" ? extras?.value ?? null : null;
 
@@ -661,8 +667,15 @@ export function enqueuePropose(
   releaseMbid: string,
   chosenBy: ChosenBy,
   server?: "https://test.musicbrainz.org",
+  refreshGenres = false,
 ): Job {
-  return queue.enqueue(PROPOSE_JOB, { candidateId, releaseMbid, chosenBy, ...(server ? { server } : {}) }, {
+  return queue.enqueue(PROPOSE_JOB, {
+    candidateId,
+    releaseMbid,
+    chosenBy,
+    ...(server ? { server } : {}),
+    ...(refreshGenres ? { refreshGenres } : {}),
+  }, {
     dedupeKey: proposeDedupeKey(candidateId),
     maxAttempts: 3,
   });
@@ -680,10 +693,16 @@ export function enqueueProviderPropose(queue: JobQueue, candidateId: number, pro
  * After a confident identification. Never replaces an unwritten proposal the
  * user chose: a rescan must not silently undo their pick (D40).
  */
-export function autoPropose(db: Db, queue: JobQueue, candidateId: number, releaseMbid: string): Job | null {
+export function autoPropose(
+  db: Db,
+  queue: JobQueue,
+  candidateId: number,
+  releaseMbid: string,
+  refreshGenres = false,
+): Job | null {
   const latest = latestProposal(db, candidateId);
   if (latest && latest.chosenBy === "user" && latest.state !== "written" && latest.state !== "discarded") return null;
-  return enqueuePropose(queue, candidateId, releaseMbid, "auto");
+  return enqueuePropose(queue, candidateId, releaseMbid, "auto", undefined, refreshGenres);
 }
 
 /**

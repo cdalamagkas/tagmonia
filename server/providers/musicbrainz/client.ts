@@ -199,10 +199,13 @@ export class MusicBrainzClient {
    * same release on other providers (D47), in one request. Separate from the
    * identification lookup, whose URL every recorded fixture depends on (D40).
    */
-  async lookupReleaseExtras(mbid: string, signal?: AbortSignal): Promise<Cited<MbReleaseExtras> | null> {
+  async lookupReleaseExtras(
+    mbid: string,
+    opts: { signal?: AbortSignal; refresh?: boolean } = {},
+  ): Promise<Cited<MbReleaseExtras> | null> {
     const id = mbidSchema.parse(mbid);
     const url = this.#url(`release/${id}`, { inc: "genres+release-groups+url-rels" });
-    return await this.#get(url, this.#ttl.lookupMs, releaseExtrasSchema, signal);
+    return await this.#get(url, opts.refresh ? null : this.#ttl.lookupMs, releaseExtrasSchema, opts.signal);
   }
 
   /**
@@ -279,13 +282,13 @@ export class MusicBrainzClient {
   /** `check` runs before caching, so a response it rejects is never stored. */
   async #get<T>(
     url: URL,
-    ttlMs: number,
+    ttlMs: number | null,
     schema: z.ZodType<T>,
     signal?: AbortSignal,
     check: (value: T) => void = () => {},
   ): Promise<Cited<T> | null> {
     const key = url.href;
-    const cached = await this.opts.cache.get(PROVIDER_ID, key, ttlMs);
+    const cached = ttlMs === null ? null : await this.opts.cache.get(PROVIDER_ID, key, ttlMs);
     if (cached) {
       if (cached.status === 404) return null;
       const value = parse(schema, cached.body, key);
